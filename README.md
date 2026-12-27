@@ -25,6 +25,36 @@ Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supp
 - **Engines:** pick an engine in the top bar and use "Convert again" on any document.
 
 
+## Troubleshooting
+
+**macOS says "Pagemelt is damaged" or "cannot be opened".** The preview is not signed with an Apple Developer ID yet. Run `xattr -cr /Applications/Pagemelt.app`, or open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+**macOS says the app is not supported on this Mac.** This preview needs an Apple silicon Mac (M1 or later) with macOS 13.4 or later. Intel Macs are not supported yet.
+
+**"This file could not be converted: worker exited unexpectedly".** The app's worker or models are missing, usually after copying the app while it was still running from the installer. Quit Pagemelt, eject the installer, drag the app to Applications again, and reopen it. If one PDF keeps failing, it may be damaged or password-protected; other files still work.
+
+**Indra download fails or stops.** It needs an internet connection to Hugging Face (89 MB for Indra OCR, 1 MB for Indra Tiny). A proxy or firewall can block it. Try again from Settings; a partial or changed file fails its checksum and is never used.
+
+**Scanned PDFs are slow.** Scanned pages run OCR on the CPU, a few seconds per page. Pages with a good text layer skip OCR. Close other heavy apps for large scans.
+
+**Start over with an empty library.** Quit Pagemelt and delete the library folder. Your PDFs are not touched.
+
+| System | Library folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/dev.pagemelt.app/library` |
+| Windows | `%APPDATA%\dev.pagemelt.app\library` |
+| Linux | `~/.local/share/dev.pagemelt.app/library` |
+
+### Windows and Linux (coming beta)
+
+- **Windows: "Windows protected your PC".** Unsigned builds trigger SmartScreen. Choose **More info → Run anyway**.
+- **Windows: blank window.** Pagemelt needs the Microsoft Edge WebView2 Runtime. It comes with Windows 11, and the installer adds it on Windows 10; otherwise install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Windows: "VCRUNTIME140.dll was not found".** Install the [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+- **Linux: the AppImage does not start.** Ubuntu 22.04 and newer need FUSE 2: `sudo apt install libfuse2` (on 24.04: `libfuse2t64`). Then `chmod +x Pagemelt_*.AppImage`.
+- **Linux: missing `libwebkit2gtk-4.1` or `libgtk-3`.** Install the `.deb` with `sudo apt install ./Pagemelt_*.deb`, which pulls them in, or install `libwebkit2gtk-4.1-0 libgtk-3-0` yourself.
+
+Still stuck? [Open an issue](https://github.com/PrinceDobariya0710/pagemelt/issues) with your system, Pagemelt version and what you saw. Do not attach private PDFs.
+
 ## Why Pagemelt
 
 Most PDF converters give you Markdown and hope it is right. Pagemelt puts the original page beside its Markdown and points you to the parts that may be wrong: a doubtful number, a table whose rows came apart. Click a paragraph or a table cell and its source lights up on the page.
@@ -120,7 +150,7 @@ docs/                    plan, UI spec, wireframes, build plan
 | 4. Public beta | Signed installers for all three systems, Intel Macs | Clean offline install everywhere |
 | 5. Version 0.2 | MCP server, watch folder, Hindi and Gujarati | Claude Code converts a PDF via MCP |
 
-Details: [docs/PLAN.md](docs/PLAN.md), [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md), [docs/UI.md](docs/UI.md).
+Details: [docs/PLAN.md](docs/PLAN.md), [docs/RELEASE.md](docs/RELEASE.md), [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md), [docs/UI.md](docs/UI.md).
 
 ## Contributing
 
