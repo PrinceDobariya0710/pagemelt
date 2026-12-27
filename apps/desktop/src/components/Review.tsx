@@ -1,0 +1,215 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, errorMessage } from "../lib/api";
+import { blockKey, documentMarkdown, estimateTokens, nextTarget, openChecks, pageOf, pageTexts, type Edits } from "../lib/logic";
+import { isTyping } from "../lib/tauri";
+import { useFixSaver } from "../lib/useFixSaver";
+import type { BlockId, Doc, DocumentSummary } from "../types";
+import { FilesColumn } from "./FilesColumn";
+import type { EditorHandle } from "./MarkdownEditor";
+import { PagePane } from "./PagePane";
+import { ResultPane, type View } from "./ResultPane";
+import { TopBar } from "./TopBar";
+
+type Tab = "files" | "page" | "md";
+
+interface Props {
+  summary: DocumentSummary;
+  summaries: DocumentSummary[];
+  settingsOpen: boolean;
+  onPick: (id: number) => void;
+  onAdd: () => void;
+  onToggleSettings: () => void;
+  onNotice: (kind: "error" | "info", text: string) => void;
+}
+
+/** One open document: files, original page and result. Remounted per document. */
+export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onToggleSettings, onNotice }: Props) {
+  const { id } = summary;
+  const [doc, setDoc] = useState<Doc | null>(null);
+  const [pageNo, setPageNo] = useState(1);
+  const [selected, setSelected] = useState<BlockId | null>(null);
+  const [edits, setEdits] = useState<Edits>({});
+  const [layout, setLayout] = useState(false);
+  const [view, setView] = useState<View>("md");
+  const [tab, setTab] = useState<Tab>("md");
+  const [copied, setCopied] = useState(false);
+  const [image, setImage] = useState<{ page: number; url: string | null }>({ page: 0, url: null });
+  const editor = useRef<EditorHandle>(null);
+  const copiedTimer = useRef(0);
+  const fail = (m: string) => onNotice("error", m);
+  const { save, flush } = useFixSaver(id, fail);
+
+  // Reload when the converter reports a step (more pages, a new state).
+  const stateSig = JSON.stringify(summary.state);
+  useEffect(() => {
+    let live = true;
+    api.document(id).then((d) => live && setDoc(d), (e) => live && fail(errorMessage(e)));
+    return () => {
+      live = false;
+    };
+    // `fail` only forwards to a callback that always reads the latest props.
+  }, [id, stateSig]);
+
+  const page = doc ? pageOf(doc, pageNo) : undefined;
+  const pageCount = summary.pages;
+
+  useEffect(() => {
+    let live = true;
+    if (!page) return;
+    api.pageImageUrl(id, page.number).then((url) => live && setImage({ page: page.number, url }), () => live && setImage({ page: page.number, url: null }));
+    return () => {
+      live = false;
+    };
+  }, [id, page?.number]);
+  const imageUrl = image.page === pageNo ? image.url : null;
+
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+
+  const texts = useMemo(() => (page ? pageTexts(page, edits) : []), [page, edits]);
+  const checksHere = page?.checks ?? [];
+  const checks = doc ? openChecks(doc) : [];
+  const selectedHere = selected && selected.page === pageNo ? selected.index : null;
+  const activeIndex = checksHere.find((c) => c.block.index === selectedHere)?.block.index ?? checksHere[0]?.block.index;
+  const check =
+    activeIndex === undefined
+      ? null
+      : { index: activeIndex, position: checksHere.length > 1 ? `${checksHere.findIndex((c) => c.block.index === activeIndex) + 1} of ${checksHere.length} on this page` : null };
+
+  const edit = (index: number, markdown: string) => {
+    if (!page) return;
+    const block = { page: page.number, index };
+    setEdits((e) => ({ ...e, [blockKey(block)]: markdown }));
+    save(block, markdown);
+  };
+  const selectHere = (index: number) => page && setSelected({ page: page.number, index });
+  const goToPage = (n: number) => setPageNo(Math.min(Math.max(1, n), Math.max(1, doc?.pages.length ?? 1)));
+
+  const next = () => {
+    if (!doc) return;
+    const target = nextTarget(doc, selected);
+    if (!target) return;
+    setPageNo(target.page);
+    setSelected(target);
+    setView("md");
+    setTab("md");
+  };
+
+  const confirm = async () => {
+    if (!doc || check === null || !page) return;
+    const block = { page: page.number, index: check.index };
+    try {
+      await flush();
+      await api.confirmCheck(id, block);
+      setDoc(await api.document(id));
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+
+  const copy = async () => {
+    if (!doc) return;
+    try {
+      await navigator.clipboard.writeText(documentMarkdown(doc, edits));
+      setCopied(true);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+
+  const exportDoc = async () => {
+    try {
+      await flush();
+      const path = await api.export(id, view === "json" ? "Json" : "Markdown");
+      if (path !== null) onNotice("info", `Saved ${path}`);
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+
+  // Keyboard: effects only to sync with the window, which is outside React.
+  const keys = useRef({ next, confirm, exportDoc, goToPage, hasCheck: check !== null, pageNo });
+  keys.current = { next, confirm, exportDoc, goToPage, hasCheck: check !== null, pageNo };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = keys.current;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "e") return e.preventDefault(), void k.exportDoc();
+      if (mod && e.key.toLowerCase() === "f") return e.preventDefault(), setView("md"), setTab("md"), void window.setTimeout(() => editor.current?.openSearch());
+      if (mod || e.altKey || isTyping(e.target)) return;
+      const onControl = e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName);
+      if (e.key.toLowerCase() === "n") return k.next();
+      if (e.key === "Enter" && k.hasCheck && !onControl) return void k.confirm();
+      if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.goToPage(k.pageNo - 1);
+      if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.goToPage(k.pageNo + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const total = doc ? estimateTokens(documentMarkdown(doc, edits)) : 0;
+
+  return (
+    <>
+      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} />
+      <div className="main" data-tab={tab}>
+        <FilesColumn summaries={summaries} selectedId={id} openCount={checks.length} onPick={onPick} onAdd={onAdd} onNext={next} />
+        {page ? (
+          <PagePane
+            page={page}
+            imageUrl={imageUrl}
+            selected={selectedHere}
+            layout={layout}
+            onLayout={setLayout}
+            onSelect={selectHere}
+            onPrev={pageNo > 1 ? () => goToPage(pageNo - 1) : undefined}
+            onNext={doc && pageNo < doc.pages.length ? () => goToPage(pageNo + 1) : undefined}
+          />
+        ) : (
+          <Waiting name="Original page" summary={summary} className="page" />
+        )}
+        {page ? (
+          <ResultPane
+            page={page}
+            texts={texts}
+            view={view}
+            onView={setView}
+            selected={selectedHere}
+            onSelect={selectHere}
+            onEdit={edit}
+            imageUrl={imageUrl}
+            check={check}
+            onConfirm={confirm}
+            editor={editor}
+          />
+        ) : (
+          <Waiting name="Result" summary={summary} className="md" />
+        )}
+      </div>
+      <footer className="foot">
+        <span>Page {pageNo} of {pageCount}</span>
+        <span>About {total} tokens</span>
+        <span style={{ flex: 1 }} />
+        <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="dotok" />On this computer</span>
+      </footer>
+      <div className="tabs" role="group" aria-label="View">
+        {(["files", "page", "md"] as const).map((t) => (
+          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>{t === "files" ? "Files" : t === "page" ? "Page" : "Markdown"}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Shown while no page of this document is ready yet, or when it failed before page 1. */
+function Waiting({ name, summary, className }: { name: string; summary: DocumentSummary; className: string }) {
+  const s = summary.state;
+  return (
+    <section className={`pane ${className}`} aria-label={name}>
+      <p className="empty-note" style={{ marginLeft: 0 }}>
+        {s.state === "failed" ? `This file could not be converted: ${s.reason}` : "Waiting for the first page."}
+      </p>
+    </section>
+  );
+}

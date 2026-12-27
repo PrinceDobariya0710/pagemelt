@@ -1,0 +1,170 @@
+// Pure UI logic: no React, no Tauri. Kept here so it can be tested without a window.
+import type { BBox, Block, BlockId, Doc, DocumentSummary, JobState, Page } from "../types";
+
+export const blockKey = (id: BlockId): string => `${id.page}:${id.index}`;
+export const sameBlock = (a: BlockId | null, b: BlockId | null): boolean =>
+  a !== null && b !== null && a.page === b.page && a.index === b.index;
+
+/** "About N tokens": a rough estimate, four characters to a token. */
+export const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
+
+/** Markdown of a block with the user's unsaved edits applied. */
+export type Edits = Readonly<Record<string, string>>;
+export const blockText = (block: Block, id: BlockId, edits: Edits): string => edits[blockKey(id)] ?? block.markdown;
+
+export const pageTexts = (page: Page, edits: Edits): string[] =>
+  page.blocks.map((b, index) => blockText(b, { page: page.number, index }, edits));
+
+export const documentMarkdown = (doc: Doc, edits: Edits): string =>
+  doc.pages
+    .flatMap((p) => pageTexts(p, edits))
+    .filter((t) => t.trim() !== "")
+    .join("\n\n");
+
+/** Open checks in reading order. */
+export const openChecks = (doc: Doc): BlockId[] =>
+  doc.pages.flatMap((p) => p.checks.map((c) => c.block)).sort((a, b) => a.page - b.page || a.index - b.index);
+
+/**
+ * Where "Next to check" goes: the next open check after `current`, wrapping round.
+ * With nothing left to check it steps through every block instead.
+ */
+export function nextTarget(doc: Doc, current: BlockId | null): BlockId | null {
+  const flagged = openChecks(doc);
+  const all = flagged.length > 0 ? flagged : doc.pages.flatMap((p) => p.blocks.map((_, index) => ({ page: p.number, index })));
+  if (all.length === 0) return null;
+  const at = all.findIndex((b) => sameBlock(b, current));
+  if (at >= 0) return all[(at + 1) % all.length] ?? null;
+  const after = all.find((b) => !current || b.page > current.page || (b.page === current.page && b.index > current.index));
+  return after ?? all[0] ?? null;
+}
+
+// ---- Markdown view: one string per page, blocks separated by a blank line -------------
+
+export interface BlockRange {
+  from: number;
+  to: number;
+}
+
+const SEPARATOR = "\n\n";
+
+export function joinBlocks(texts: readonly string[]): { text: string; ranges: BlockRange[] } {
+  const ranges: BlockRange[] = [];
+  let at = 0;
+  for (const t of texts) {
+    ranges.push({ from: at, to: at + t.length });
+    at += t.length + SEPARATOR.length;
+  }
+  return { text: texts.join(SEPARATOR), ranges };
+}
+
+/** The block under an offset; between two blocks it is the one that follows. */
+export function blockAtOffset(ranges: readonly BlockRange[], offset: number): number {
+  const i = ranges.findIndex((r) => offset <= r.to);
+  return i === -1 ? Math.max(0, ranges.length - 1) : i;
+}
+
+/** 1-based first line of a block, for the "block to line" mapping. */
+export const firstLine = (text: string, range: BlockRange): number => text.slice(0, range.from).split("\n").length;
+
+/**
+ * Maps an edit of the joined text back to the blocks it touched.
+ * shortcut: a change that spans a separator re-slices both neighbours by position,
+ * so deleting the blank line between two blocks glues them; fine until blocks can merge.
+ */
+export function applyEdit(
+  oldText: string,
+  ranges: readonly BlockRange[],
+  newText: string,
+): { ranges: BlockRange[]; changed: { index: number; markdown: string }[] } {
+  let prefix = 0;
+  const maxPrefix = Math.min(oldText.length, newText.length);
+  while (prefix < maxPrefix && oldText[prefix] === newText[prefix]) prefix++;
+  let suffix = 0;
+  const maxSuffix = maxPrefix - prefix;
+  while (suffix < maxSuffix && oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix]) suffix++;
+  const oldEnd = oldText.length - suffix;
+  const newEnd = newText.length - suffix;
+  const delta = newText.length - oldText.length;
+
+  const changed: { index: number; markdown: string }[] = [];
+  const next = ranges.map((r, index) => {
+    if (r.from > oldEnd) return { from: r.from + delta, to: r.to + delta };
+    if (r.to < prefix) return r;
+    const range = { from: Math.min(r.from, prefix), to: r.to >= oldEnd ? r.to + delta : newEnd };
+    changed.push({ index, markdown: newText.slice(range.from, range.to) });
+    return range;
+  });
+  return { ranges: next, changed };
+}
+
+// ---- Page image -----------------------------------------------------------------------
+
+const pct = (n: number | null): number => (n ?? 0) * 100;
+
+/** Absolute placement of a block box over the page image. */
+export const boxStyle = (b: BBox) => ({
+  left: `${pct(b.x0)}%`,
+  top: `${pct(b.y0)}%`,
+  width: `${pct(b.x1) - pct(b.x0)}%`,
+  height: `${pct(b.y1) - pct(b.y0)}%`,
+});
+
+/** Background settings that show only `b` of a page image, filling its container. */
+export function cropStyle(b: BBox, url: string) {
+  const w = Math.max(0.001, (b.x1 ?? 0) - (b.x0 ?? 0));
+  const h = Math.max(0.001, (b.y1 ?? 0) - (b.y0 ?? 0));
+  const px = w === 1 ? 0 : ((b.x0 ?? 0) / (1 - w)) * 100;
+  const py = h === 1 ? 0 : ((b.y0 ?? 0) / (1 - h)) * 100;
+  return {
+    backgroundImage: `url("${url}")`,
+    backgroundSize: `${100 / w}% ${100 / h}%`,
+    backgroundPosition: `${px}% ${py}%`,
+  };
+}
+
+/** Width over height of the cropped region, in real page proportions. */
+export const cropRatio = (b: BBox, pageRatio: number): number =>
+  (((b.x1 ?? 0) - (b.x0 ?? 0)) / Math.max(0.001, (b.y1 ?? 0) - (b.y0 ?? 0))) * pageRatio;
+
+// ---- Files column -----------------------------------------------------------------------
+
+export type CellKind = "todo" | "ok" | "now" | "check" | "bad";
+
+export function pageCells(s: DocumentSummary): CellKind[] {
+  return Array.from({ length: s.pages }, (_, i): CellKind => {
+    const page = i + 1;
+    switch (s.state.state) {
+      case "waiting":
+        return "todo";
+      case "converting":
+        return page <= s.state.done ? "ok" : page === s.state.done + 1 ? "now" : "todo";
+      case "check":
+        return s.check_pages.includes(page) ? "check" : "ok";
+      case "ready":
+        return "ok";
+      case "failed":
+        return s.state.page === null ? "bad" : page < s.state.page ? "ok" : page === s.state.page ? "bad" : "todo";
+    }
+  });
+}
+
+export type StatusIcon = "waiting" | "converting" | "check" | "ready" | "failed";
+
+/** Word and icon for a state, so colour is never the only cue. */
+export function statusOf(state: JobState): { word: string; icon: StatusIcon } {
+  switch (state.state) {
+    case "waiting":
+      return { word: "Waiting", icon: "waiting" };
+    case "converting":
+      return { word: `Converting page ${Math.min(state.done + 1, state.total)} of ${state.total}`, icon: "converting" };
+    case "check":
+      return { word: `Check ${state.count} ${state.count === 1 ? "number" : "numbers"}`, icon: "check" };
+    case "ready":
+      return { word: "Ready", icon: "ready" };
+    case "failed":
+      return { word: state.page === null ? "Failed" : `Failed on page ${state.page}`, icon: "failed" };
+  }
+}
+
+export const pageOf = (doc: Doc, n: number): Page | undefined => doc.pages.find((p) => p.number === n);

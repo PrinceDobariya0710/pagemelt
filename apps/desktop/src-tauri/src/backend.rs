@@ -1,0 +1,38 @@
+//! The seam between the app shell and the conversion engine.
+//!
+//! The shell only knows this trait. Today [`crate::fixture::FixtureBackend`] implements
+//! it with sample data; the real one wraps `pagemelt_core::Library`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
+
+use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
+
+/// Where a backend reports state changes. The shell throttles what reaches the UI.
+pub type ProgressSink = Arc<dyn Fn(JobProgress) + Send + Sync>;
+
+pub trait Backend: Send + Sync {
+    /// Every document of this session, in the order they were added.
+    fn documents(&self) -> Vec<DocumentSummary>;
+
+    /// Queues PDFs. Errors when a path is not a readable PDF; nothing is queued then.
+    fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError>;
+
+    /// The document as the user sees it: fixes applied, confirmed checks removed,
+    /// and only the pages converted so far.
+    fn document(&self, id: DocumentId) -> Result<Document, AppError>;
+
+    /// A PNG of the page on disk, inside the asset scope of the capability.
+    fn page_image(&self, id: DocumentId, page: PageNumber) -> Result<PathBuf, AppError>;
+
+    /// Replaces a block's Markdown. The engine output is kept apart (`Fixes`).
+    fn save_fix(&self, id: DocumentId, block: BlockId, markdown: String) -> Result<(), AppError>;
+
+    /// Marks the check on `block` as reviewed. Reports the new state through the sink.
+    fn confirm_check(&self, id: DocumentId, block: BlockId) -> Result<(), AppError>;
+
+    fn settings(&self) -> Settings;
+    fn save_settings(&self, settings: Settings) -> Result<(), AppError>;
+}

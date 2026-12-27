@@ -1,0 +1,80 @@
+import { lazy, Suspense, useMemo, type Ref } from "react";
+import type { Page } from "../types";
+import { CheckCard } from "./CheckCard";
+import { MarkdownEditor, type EditorHandle } from "./MarkdownEditor";
+
+// Loaded on first use: the Markdown renderer is the largest part of the bundle.
+const Preview = lazy(() => import("./Preview"));
+
+export type View = "md" | "preview" | "json";
+const VIEWS: [View, string][] = [["md", "Markdown"], ["preview", "Preview"], ["json", "JSON"]];
+
+interface Props {
+  page: Page;
+  /** Each block's Markdown with the user's edits applied. */
+  texts: string[];
+  view: View;
+  onView: (v: View) => void;
+  selected: number | null;
+  onSelect: (index: number) => void;
+  onEdit: (index: number, markdown: string) => void;
+  imageUrl: string | null;
+  /** The check to show in the card, if the page has an open one. */
+  check: { index: number; position: string | null } | null;
+  onConfirm: () => void;
+  editor: Ref<EditorHandle>;
+}
+
+export function ResultPane({ page, texts, view, onView, selected, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
+  const preview = useMemo(() => texts.filter((t) => t.trim() !== "").join("\n\n"), [texts]);
+  const json = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          page: page.number,
+          blocks: page.blocks.map((b, i) => ({
+            type: b.kind.type,
+            box: b.bbox && [b.bbox.x0, b.bbox.y0, b.bbox.x1, b.bbox.y1],
+            markdown: texts[i],
+            check: page.checks.some((c) => c.block.index === i) ? "open" : undefined,
+          })),
+        },
+        null,
+        2,
+      ),
+    [page, texts],
+  );
+  const checked = check ? page.blocks[check.index] : undefined;
+
+  return (
+    <section className="pane md" aria-label="Result">
+      <div className="seg" role="group" aria-label="Result view">
+        {VIEWS.map(([v, label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}>{label}</button>)}
+      </div>
+      {view === "preview" && (
+        <Suspense fallback={null}><Preview markdown={preview} /></Suspense>
+      )}
+      {view === "json" && <pre className="json">{json}</pre>}
+      {view === "md" && (
+        <>
+          {check && checked && (
+            <CheckCard
+              bbox={checked.bbox ?? null}
+              imageUrl={imageUrl}
+              pageRatio={(page.width_pt ?? 1) / (page.height_pt ?? 1)}
+              value={texts[check.index] ?? ""}
+              position={check.position}
+              onChange={(v) => onEdit(check.index, v)}
+              onConfirm={onConfirm}
+            />
+          )}
+          {page.blocks.length === 0 ? (
+            <p className="empty-note">No text on this page yet.</p>
+          ) : (
+            <MarkdownEditor blocks={texts} selected={selected} onSelect={onSelect} onEdit={onEdit} handle={editor} />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
