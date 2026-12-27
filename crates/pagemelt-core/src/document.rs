@@ -116,6 +116,10 @@ pub enum CheckReason {
     UnevenTableRows,
     EmptyLabelColumn,
     PoorTextLayer,
+    /// The text layer stores a currency sign (usually the rupee) as a letter or backtick.
+    CurrencyGlyph,
+    /// The text layer holds characters a wrong font mapping leaves behind.
+    GarbledText,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,6 +7,8 @@ const TITLES: Record<CheckReason, string> = {
   uneven_table_rows: "Check this table",
   empty_label_column: "Check this table",
   poor_text_layer: "Little or no readable text",
+  currency_glyph: "The PDF may store ₹ as another character; confirm or fix",
+  garbled_text: "Text may be garbled; compare with the page, or Convert again with OCR",
 };
 
 interface Props {
