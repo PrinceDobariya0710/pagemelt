@@ -164,3 +164,21 @@ fn a_damaged_library_file_is_set_aside_not_overwritten() {
     let aside = std::fs::read_to_string(dir.join("library/library.json.bad")).unwrap();
     assert_eq!(aside, "{oops");
 }
+
+#[cfg(unix)]
+#[test]
+fn saved_documents_are_readable_by_their_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("private");
+    let library = dir.join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::set_permissions(&library, PermissionsExt::from_mode(0o755)).unwrap();
+    let lib = open(&dir);
+    let id = add(&lib, &dir, FolderId::DEFAULT);
+    drop(lib);
+    let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(library.clone()), 0o700);
+    assert_eq!(mode(library.join("docs")), 0o700);
+    assert_eq!(mode(library.join("library.json")), 0o600);
+    assert_eq!(mode(library.join(format!("docs/{}.json", id.0))), 0o600);
+}

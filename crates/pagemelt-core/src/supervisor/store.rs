@@ -7,7 +7,7 @@
 // add a lock file (or single-instance) before shipping on Windows and Linux.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -64,7 +64,8 @@ impl Store {
     /// Reads the library in `dir`, queueing again every document whose
     /// conversion had not finished. A damaged file is set aside as `*.bad`.
     pub(super) fn load(dir: &Path) -> Result<(Self, Inner), LibraryError> {
-        std::fs::create_dir_all(dir.join("docs")).map_err(storage)?;
+        private_dir(dir).map_err(storage)?;
+        private_dir(&dir.join("docs")).map_err(storage)?;
         let store = Self {
             dir: dir.to_owned(),
             writing: Mutex::new(()),
@@ -191,9 +192,26 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, LibraryError> {
     }
 }
 
+/// Creates `dir` for its owner only, and closes it to others if it already exists.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(())
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let part = path.with_extension("tmp");
-    let mut file = File::create(&part)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Document text: only its owner may read it. Windows' AppData ACL does this.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&part)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     std::fs::rename(part, path)
