@@ -19,6 +19,9 @@ allow = [
     "ISC",
     "Zlib",
     "Unicode-3.0",
+    "BSL-1.0",              # Boost; clipper2-rust (oar-ocr geometry)
+    "NCSA",                 # BSD-style LLVM licence; libfuzzer-sys via image's AVIF encoder
+    "CDLA-Permissive-2.0",  # Mozilla root certificates (webpki-roots) via HTTP clients
 ]
 confidence-threshold = 0.9
 # The list is prepared for upcoming dependencies.
