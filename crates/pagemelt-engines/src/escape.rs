@@ -9,7 +9,7 @@ pub(crate) fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Text placed in Markdown: [`escape_tags`], plus `[`/`]` (no links or images from
+/// Text placed in Markdown: [`escape_tags`], plus `\`, `[`, `]` (no links or images from
 /// document text) and runs of three or more backticks or tildes (no code fences).
 pub(crate) fn escape_markdown(text: &str) -> String {
     let text = escape_tags(text);
@@ -18,12 +18,16 @@ pub(crate) fn escape_markdown(text: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        let run = chars[i..].iter().take_while(|&&n| n == c).count();
         match c {
-            '[' | ']' => out.push('\\'),
-            '`' | '~' if run >= 3 => {
+            // A document `\` is doubled, or it would cancel the escape of the `[` after it.
+            '\\' | '[' | ']' => out.push('\\'),
+            '`' | '~' => {
+                // The whole run is consumed here, so counting stays linear.
+                let run = chars[i..].iter().take_while(|&&n| n == c).count();
                 for _ in 0..run {
-                    out.push('\\');
+                    if run >= 3 {
+                        out.push('\\');
+                    }
                     out.push(c);
                 }
                 i += run;
@@ -93,6 +97,14 @@ mod tests {
                 "[x](javascript:alert(1)) ![i](http://a) ``` ~~~~ `a` ~b~ <javascript:x>"
             ),
             r"\[x\](javascript:alert(1)) !\[i\](http://a) \`\`\` \~\~\~\~ `a` ~b~ &lt;javascript:x>"
+        );
+    }
+
+    #[test]
+    fn document_backslashes_cannot_cancel_an_escape() {
+        assert_eq!(
+            escape_markdown(r"\[x\](javascript:alert(1)) \```"),
+            r"\\\[x\\\](javascript:alert(1)) \\\`\`\`"
         );
     }
 
