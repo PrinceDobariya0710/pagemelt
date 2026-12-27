@@ -9,7 +9,7 @@ use super::detect::Rect;
 use super::img::median;
 use super::lines::{Line, union};
 use super::order::{self, Square, class_of};
-use crate::escape::{escape_html, escape_markdown, escape_tags};
+use crate::escape::{escape_html, escape_markdown};
 
 /// One block of a page, in pixels of the page it was read on.
 #[derive(Debug)]
@@ -323,18 +323,6 @@ impl Page<'_> {
     fn block(&self, block: &[usize], out: &mut Vec<Part>) {
         let texts: Vec<&str> = block.iter().map(|&i| self.lines[i].text.as_str()).collect();
         let class = class_of(self.cls, block);
-        let formula = |t: &str| {
-            let inner = t.trim().strip_prefix('$')?.strip_suffix('$')?;
-            (!inner.is_empty() && !inner.contains('$'))
-                .then(|| format!("$${}$$", escape_tags(inner)))
-        };
-        let furniture = matches!(class, order::PAGE_HEADER | order::PAGE_FOOTER);
-        if let Some(formulas) = texts.iter().map(|t| formula(t)).collect::<Option<Vec<_>>>()
-            && !furniture
-        {
-            out.push(self.part(BlockKind::Formula, block, formulas.join("\n")));
-            return;
-        }
         let joined = || escape_markdown(&join_lines(texts.iter().copied()));
         let (kind, markdown) = match class {
             order::SECTION_HEADER => {
@@ -434,5 +422,29 @@ mod tests {
             grid.html(),
             "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>&lt;x&gt;</td><td>1</td></tr>\n</table>"
         );
+    }
+
+    // Math reading is not ported, so "$..$" is text like any other.
+    #[test]
+    fn dollar_wrapped_text_cannot_open_links_or_images() {
+        for text in ["$![x](http://a)$", "$[y](javascript:z)$"] {
+            let lines = [Line {
+                bbox: [0.0, 0.0, 10.0, 10.0],
+                text: text.to_owned(),
+                conf: 1.0,
+                toks: Vec::new(),
+                chars: false,
+            }];
+            let cls = [0.0; order::CLASSES];
+            let page = Page {
+                lines: &lines,
+                boxes: &[lines[0].bbox],
+                cells: &[Vec::new()],
+                cls: &cls,
+            };
+            let parts = page.blocks(&[0], &Square::filled(1, 0.0), &HashMap::new());
+            assert_eq!(parts[0].markdown, escape_markdown(text));
+            assert!(parts[0].markdown.contains(r"\[") && !parts[0].markdown.contains("$$"));
+        }
     }
 }
