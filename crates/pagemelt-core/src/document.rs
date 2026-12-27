@@ -81,6 +81,9 @@ pub enum BlockKind {
 /// The engine name on blocks read by Chandra.
 pub const CHANDRA_NAME: &str = "Chandra";
 
+/// The engine name on blocks read by Indra OCR.
+pub const INDRA_NAME: &str = "Indra";
+
 /// Which engine produced a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

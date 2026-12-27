@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
+use pagemelt_core::indra;
 use pagemelt_core::language::LanguageInfo;
-use tauri::{AppHandle, State, Url};
+use pagemelt_core::options::EngineChoice;
+use tauri::{AppHandle, Manager, State, Url};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::backend::Backend;
@@ -161,6 +163,25 @@ pub fn settings(backend: Shared<'_>) -> Settings {
 #[tauri::command]
 pub fn save_settings(backend: Shared<'_>, settings: Settings) -> Result<(), AppError> {
     backend.save_settings(settings)
+}
+
+/// Downloads one optional Indra model set into the app cache after the user asks.
+#[tauri::command]
+pub async fn download_indra(app: AppHandle, engine: EngineChoice) -> Result<(), AppError> {
+    let variant = engine
+        .indra()
+        .ok_or_else(|| AppError::Invalid("Choose an Indra engine first".into()))?;
+    let root = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| AppError::Io(e.to_string()))?
+        .join("indra-models");
+    tauri::async_runtime::spawn_blocking(move || {
+        indra::download(&variant.dir(&root), variant, &mut |_, _| {})
+            .map_err(|e| AppError::Io(e.to_string()))
+    })
+    .await
+    .map_err(|e| AppError::Io(e.to_string()))?
 }
 
 #[cfg(test)]

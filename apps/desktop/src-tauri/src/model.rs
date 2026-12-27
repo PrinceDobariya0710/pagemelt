@@ -2,6 +2,8 @@
 
 use pagemelt_core::document::{DocumentId, JobState};
 use pagemelt_core::language::Language;
+use std::path::PathBuf;
+
 use pagemelt_core::options::{ConvertOptions, DEFAULT_CHANDRA_ENDPOINT, EngineChoice};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -72,11 +74,12 @@ pub fn default_chandra_endpoint() -> String {
 }
 
 impl Settings {
-    pub fn convert_options(&self) -> ConvertOptions {
+    pub fn convert_options(&self, indra_models: PathBuf) -> ConvertOptions {
         ConvertOptions {
             engine: self.engine,
             language: self.language.clone(),
             chandra_endpoint: self.chandra_endpoint.clone(),
+            indra_models,
         }
     }
 }

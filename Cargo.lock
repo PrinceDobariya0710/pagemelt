@@ -3785,9 +3785,11 @@ dependencies = [
  "process-wrap",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
  "sysinfo",
  "thiserror 2.0.24",
+ "ureq",
 ]
 
 [[package]]
@@ -3812,14 +3814,21 @@ name = "pagemelt-engines"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "crc32fast",
+ "flate2",
  "image",
  "liteparse",
  "liteparse-pdfium-sys",
  "oar-ocr",
+ "ort",
  "pagemelt-core",
  "pretty_assertions",
  "serde_json",
  "tokio",
+ "unicode-bidi",
+ "unicode-normalization",
+ "unicode-properties",
+ "unicode-script",
  "ureq",
  "url",
 ]

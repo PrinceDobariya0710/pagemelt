@@ -27,7 +27,11 @@ pub fn convert_page(
     // OCR of every page never looks at the text layer, so a broken one cannot fail it.
     let layer = match choice {
         EngineChoice::OcrEveryPage | EngineChoice::Chandra => None,
-        EngineChoice::Auto | EngineChoice::TextLayerOnly => Some(reader.text_layer(page)?),
+        // Indra replaces the OCR engine; good text layers are still used as they are.
+        EngineChoice::Auto
+        | EngineChoice::TextLayerOnly
+        | EngineChoice::Indra
+        | EngineChoice::IndraTiny => Some(reader.text_layer(page)?),
     };
     let poor = layer
         .as_ref()
@@ -38,7 +42,8 @@ pub fn convert_page(
             (PageSource::TextLayer, layer.blocks)
         }
         _ => {
-            let image = reader.render(page, limits::render_dpi(width_pt, height_pt))?;
+            let dpi = limits::render_dpi(width_pt, height_pt, ocr.dpi());
+            let image = reader.render(page, dpi)?;
             (PageSource::Ocr, ocr.read(&image)?)
         }
     };

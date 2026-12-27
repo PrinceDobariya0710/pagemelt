@@ -2,12 +2,14 @@
 //! Runs the adapters on real PDFs and models that are not committed (`bench/data/`
 //! and `models/` at the workspace root). Each test skips when its inputs are absent.
 //! `PAGEMELT_TEST_DATA` and `PAGEMELT_TEST_MODELS` override the two directories,
-//! for example from a git worktree.
+//! for example from a git worktree. The Indra test needs `PAGEMELT_TEST_INDRA`,
+//! a folder of downloaded Indra models (default or tiny).
 
 use std::path::PathBuf;
 
-use pagemelt_core::document::{BlockKind, PageNumber};
-use pagemelt_engines::{load_ocr, open_pdf};
+use pagemelt_core::document::{BlockKind, INDRA_NAME, PageNumber};
+use pagemelt_core::indra::Variant;
+use pagemelt_engines::{load_indra, load_ocr, open_pdf};
 
 fn dir(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).map_or_else(
@@ -110,4 +112,36 @@ fn render_then_ocr_finds_a_table() {
         }
     }
     panic!("no table block found on page 1 of the first 10 table PDFs");
+}
+
+#[test]
+fn indra_reads_table_pages() {
+    let pdfs = table_pdfs();
+    let Some(models) = std::env::var_os("PAGEMELT_TEST_INDRA").map(PathBuf::from) else {
+        eprintln!("skipped: PAGEMELT_TEST_INDRA is not set");
+        return;
+    };
+    assert!(!pdfs.is_empty(), "no test PDFs");
+    let variant = if models.join("rec_cjk.onnx").is_file() {
+        Variant::Default
+    } else {
+        Variant::Tiny
+    };
+    let ocr = load_indra(&models, variant).expect("models load");
+    assert_eq!(ocr.name(), INDRA_NAME);
+    let mut table = false;
+    for pdf in pdfs.iter().take(10) {
+        let reader = open_pdf(pdf).expect("opens");
+        let img = reader.render(page1(), ocr.dpi()).expect("renders");
+        let blocks = ocr.read(&img).expect("ocr");
+        assert!(!blocks.is_empty(), "{}", pdf.display());
+        for b in &blocks {
+            let bb = b.bbox.expect("every Indra block has a box");
+            for v in [bb.x0, bb.y0, bb.x1, bb.y1] {
+                assert!((0.0..=1.0).contains(&v), "{}: {bb:?}", pdf.display());
+            }
+        }
+        table |= blocks.iter().any(|b| b.kind == BlockKind::Table);
+    }
+    assert!(table, "no table on page 1 of the first 10 table PDFs");
 }

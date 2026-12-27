@@ -93,6 +93,10 @@ pub trait PdfReader {
 /// An OCR engine. Load its models once and reuse it for every page.
 pub trait OcrEngine {
     fn name(&self) -> &str;
+    /// The resolution pages should be rendered at for this engine.
+    fn dpi(&self) -> f32 {
+        crate::limits::OCR_DPI
+    }
     /// Reads a page into blocks with boxes as page fractions.
     fn read(&self, page: &PageImage) -> Result<Vec<Block>, EngineError>;
 }

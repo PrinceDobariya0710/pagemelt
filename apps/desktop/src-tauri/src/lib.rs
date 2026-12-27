@@ -34,6 +34,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::languages,
             commands::settings,
             commands::save_settings,
+            commands::download_indra,
         ])
         .events(collect_events![JobProgress])
         // Document ids are small counters; they stay far below 2^53.

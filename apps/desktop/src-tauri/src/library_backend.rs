@@ -52,6 +52,7 @@ pub fn config(resource_dir: &Path) -> std::io::Result<LibraryConfig> {
 pub struct LibraryBackend {
     library: Library,
     cache_dir: PathBuf,
+    indra_models: PathBuf,
     settings: SettingsStore,
 }
 
@@ -71,9 +72,11 @@ impl LibraryBackend {
                 sink(JobProgress { id, state });
             }
         });
+        let indra_models = cache_dir.join("indra-models");
         Self {
             library,
             cache_dir,
+            indra_models,
             settings,
         }
     }
@@ -121,7 +124,10 @@ impl Backend for LibraryBackend {
     }
 
     fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError> {
-        let options = self.settings.get().convert_options();
+        let options = self
+            .settings
+            .get()
+            .convert_options(self.indra_models.clone());
         let added = self.library.add_all(paths, &options)?;
         let mut list = self.summary_list();
         list.retain(|d| added.contains(&d.id));

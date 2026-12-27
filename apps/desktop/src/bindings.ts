@@ -31,6 +31,8 @@ export const commands = {
 	languages: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageInfo[]>("languages", undefined, options),
 	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	/** Downloads one optional Indra model set into the app cache after the user asks. */
+	downloadIndra: (engine: EngineChoice, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_indra", { engine }, options),
 };
 
 /** Events */
@@ -201,7 +203,11 @@ export type EngineChoice =
 /**  OCR every page, whatever its text layer says. */
 "OcrEveryPage" | 
 /**  Every page is read by a Chandra server the user runs on this computer. */
-"Chandra";
+"Chandra" | 
+/**  Text layer when it is good, Indra OCR (multilingual, handwriting) otherwise. */
+"Indra" | 
+/**  Text layer when it is good, Indra OCR's tiny Latin-only models otherwise. */
+"IndraTiny";
 
 export type ExportFormat = "Markdown" | "Json";
 

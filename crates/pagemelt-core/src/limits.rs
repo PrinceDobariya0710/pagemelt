@@ -21,14 +21,17 @@ pub const OCR_DPI: f32 = 150.0;
 /// DPI of the page image shown beside the Markdown.
 pub const PREVIEW_DPI: f32 = 110.0;
 
-/// The DPI to render a page of `width_pt` x `height_pt` at, lowered so neither
+/// Text lines on one page an OCR engine will arrange: the work grows with their square.
+pub const MAX_OCR_LINES: usize = 3_000;
+
+/// The DPI to render a page of `width_pt` x `height_pt` at: `target`, lowered so neither
 /// side exceeds [`MAX_RENDER_SIDE_PX`].
-pub fn render_dpi(width_pt: f32, height_pt: f32) -> f32 {
+pub fn render_dpi(width_pt: f32, height_pt: f32, target: f32) -> f32 {
     let longest_inches = width_pt.max(height_pt) / 72.0;
     if longest_inches <= 0.0 || !longest_inches.is_finite() {
-        return OCR_DPI;
+        return target;
     }
-    OCR_DPI.min(MAX_RENDER_SIDE_PX as f32 / longest_inches)
+    target.min(MAX_RENDER_SIDE_PX as f32 / longest_inches)
 }
 
 #[cfg(test)]
@@ -37,18 +40,18 @@ mod tests {
 
     #[test]
     fn letter_page_renders_at_full_dpi() {
-        assert_eq!(render_dpi(612.0, 792.0), OCR_DPI);
+        assert_eq!(render_dpi(612.0, 792.0, OCR_DPI), OCR_DPI);
     }
 
     #[test]
     fn huge_page_is_capped_at_the_side_limit() {
         // A 100-inch poster: 4000 px / 100 in = 40 dpi.
-        assert_eq!(render_dpi(7_200.0, 3_600.0), 40.0);
+        assert_eq!(render_dpi(7_200.0, 3_600.0, OCR_DPI), 40.0);
     }
 
     #[test]
     fn broken_sizes_fall_back_to_default() {
-        assert_eq!(render_dpi(0.0, 0.0), OCR_DPI);
-        assert_eq!(render_dpi(f32::NAN, 10.0), OCR_DPI);
+        assert_eq!(render_dpi(0.0, 0.0, OCR_DPI), OCR_DPI);
+        assert_eq!(render_dpi(f32::NAN, 10.0, OCR_DPI), OCR_DPI);
     }
 }

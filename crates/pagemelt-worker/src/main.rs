@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use pagemelt_core::convert::convert_page;
 use pagemelt_core::document::PageNumber;
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
+use pagemelt_core::indra::Variant;
 use pagemelt_core::limits;
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use pagemelt_core::worker::{Event, Request};
@@ -25,6 +26,7 @@ type Loader = fn(&Path) -> Result<Box<dyn OcrEngine>, EngineError>;
 /// the life of the process. A text-layer-only document never loads models.
 struct LazyOcr<'a> {
     models: &'a Path,
+    dpi: f32,
     load: Loader,
     engine: RefCell<Option<Box<dyn OcrEngine>>>,
 }
@@ -32,6 +34,10 @@ struct LazyOcr<'a> {
 impl OcrEngine for LazyOcr<'_> {
     fn name(&self) -> &str {
         "pagemelt"
+    }
+
+    fn dpi(&self) -> f32 {
+        self.dpi
     }
 
     fn read(&self, page: &PageImage) -> Result<Vec<pagemelt_core::document::Block>, EngineError> {
@@ -146,15 +152,22 @@ fn convert(
         pages: count.min(limits::MAX_PAGES),
     })?;
     // The engine is kept across requests: take it out of the slot, put it back after.
-    let load: Loader = if fake.is_some() {
-        fake::load_ocr
-    } else {
-        pagemelt_engines::load_ocr
+    let indra = options.engine.indra();
+    let load: Loader = match indra {
+        _ if fake.is_some() => fake::load_ocr,
+        Some(Variant::Default) => |dir| pagemelt_engines::load_indra(dir, Variant::Default),
+        Some(Variant::Tiny) => |dir| pagemelt_engines::load_indra(dir, Variant::Tiny),
+        None => pagemelt_engines::load_ocr,
     };
+    let indra_dir = indra.map(|v| v.dir(&options.indra_models));
+    let models = indra_dir.as_deref().unwrap_or(models);
+    // Another engine's models are dropped before these load, so only one set is in memory.
+    let kept = ocr_slot.take().filter(|(dir, _)| dir == models);
     let ocr = LazyOcr {
         models,
+        dpi: indra.map_or(limits::OCR_DPI, |_| pagemelt_engines::INDRA_DPI),
         load,
-        engine: RefCell::new(ocr_slot.take().map(|(_, e)| e)),
+        engine: RefCell::new(kept.map(|(_, e)| e)),
     };
     // Chandra lives in the user's server, so there is nothing to load or keep.
     let chandra = (options.engine == EngineChoice::Chandra).then(|| {

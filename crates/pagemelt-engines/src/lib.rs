@@ -6,6 +6,7 @@
 mod chandra;
 mod escape;
 mod html;
+mod indra;
 mod liteparse_reader;
 mod structure_ocr;
 mod text_blocks;
@@ -13,6 +14,10 @@ mod text_blocks;
 use std::path::Path;
 
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
+use pagemelt_core::indra::Variant;
+
+/// The resolution Indra OCR reads pages at.
+pub const INDRA_DPI: f32 = indra::DPI;
 
 /// Opens a PDF for reading (text layer and rendering). The text layer of the
 /// whole document is parsed once here.
@@ -43,6 +48,14 @@ pub fn load_ocr(models: &Path) -> Result<Box<dyn OcrEngine>, EngineError> {
 /// [`EngineError::Ocr`] when `endpoint` is not a loopback HTTP address.
 pub fn connect_chandra(endpoint: &str) -> Result<Box<dyn OcrEngine>, EngineError> {
     Ok(Box::new(chandra::ChandraOcr::new(endpoint)?))
+}
+
+/// Loads Indra OCR from a downloaded model folder (`pagemelt_core::indra`).
+///
+/// # Errors
+/// [`EngineError::Ocr`] when the models are not downloaded or fail to load.
+pub fn load_indra(models: &Path, variant: Variant) -> Result<Box<dyn OcrEngine>, EngineError> {
+    Ok(Box::new(indra::IndraOcr::load(models, variant)?))
 }
 
 /// Writes `page` as a PNG, through a temporary file so no one reads half an image.
