@@ -112,6 +112,7 @@ pub enum CheckReason {
     ScannedTable,
     UnevenTableRows,
     EmptyLabelColumn,
+    PoorTextLayer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

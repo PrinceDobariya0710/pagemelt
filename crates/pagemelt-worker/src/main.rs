@@ -8,6 +8,7 @@ mod fake;
 
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -15,6 +16,7 @@ use pagemelt_core::convert::convert_page;
 use pagemelt_core::document::PageNumber;
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 use pagemelt_core::limits;
+use pagemelt_core::options::ConvertOptions;
 use pagemelt_core::worker::{Event, Request};
 
 type Loader = fn(&Path) -> Result<Box<dyn OcrEngine>, EngineError>;
@@ -77,7 +79,15 @@ fn run() -> anyhow::Result<()> {
                 models,
                 first_page,
                 last_page,
-            }) => convert(&path, &models, first_page, last_page, fake, &mut ocr_slot)?,
+                options,
+            }) => convert(
+                &path,
+                &models,
+                first_page..=last_page.unwrap_or(u32::MAX),
+                &options,
+                fake,
+                &mut ocr_slot,
+            )?,
             Ok(Request::Render { path, page, out }) => {
                 emit(&match render(&path, page, &out, fake) {
                     Ok(()) => Event::Rendered,
@@ -118,8 +128,8 @@ fn render(
 fn convert(
     path: &Path,
     models: &Path,
-    first_page: u32,
-    last_page: Option<u32>,
+    pages: RangeInclusive<u32>,
+    options: &ConvertOptions,
     fake: Option<fake::Mode>,
     ocr_slot: &mut Option<(std::path::PathBuf, Box<dyn OcrEngine>)>,
 ) -> anyhow::Result<()> {
@@ -146,8 +156,7 @@ fn convert(
         load,
         engine: RefCell::new(ocr_slot.take().map(|(_, e)| e)),
     };
-    let last = last_page.unwrap_or(u32::MAX).min(count);
-    for number in first_page.max(1)..=last {
+    for number in (*pages.start()).max(1)..=(*pages.end()).min(count) {
         if number > limits::MAX_PAGES {
             emit(&Event::PageFailed {
                 page: limits::MAX_PAGES + 1,
@@ -164,7 +173,7 @@ fn convert(
         if let Some(mode) = fake {
             fake::misbehave(mode, number);
         }
-        match convert_page(reader.as_ref(), &ocr, page) {
+        match convert_page(reader.as_ref(), &ocr, page, options.engine) {
             Ok(page) => emit(&Event::Page { page })?,
             Err(e) => emit(&Event::PageFailed {
                 page: number,

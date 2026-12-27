@@ -121,7 +121,8 @@ impl Backend for LibraryBackend {
     }
 
     fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError> {
-        let added = self.library.add_all(paths)?;
+        let options = self.settings.get().convert_options();
+        let added = self.library.add_all(paths, &options)?;
         let mut list = self.summary_list();
         list.retain(|d| added.contains(&d.id));
         Ok(list)

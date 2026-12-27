@@ -59,6 +59,7 @@ export function ResultPane({ page, texts, view, onView, selected, onSelect, onEd
         <>
           {check && checked && (
             <CheckCard
+              reason={page.checks.find((c) => c.block.index === check.index)?.reason ?? "scanned_table"}
               bbox={checked.bbox ?? null}
               imageUrl={imageUrl}
               pageRatio={(page.width_pt ?? 1) / (page.height_pt ?? 1)}

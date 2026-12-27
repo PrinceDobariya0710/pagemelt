@@ -26,6 +26,7 @@ impl SettingsStore {
                     .display()
                     .to_string(),
                 language: Language::Auto,
+                engine: Default::default(),
             });
         Self {
             file,

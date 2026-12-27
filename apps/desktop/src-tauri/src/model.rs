@@ -1,6 +1,7 @@
 //! Types that only the app shell needs. Document types come from `pagemelt-core`.
 
 use pagemelt_core::document::{DocumentId, JobState};
+use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
@@ -69,6 +70,17 @@ pub struct Settings {
     pub theme: Theme,
     pub save_folder: String,
     pub language: Language,
+    /// Missing in files saved by earlier versions.
+    #[serde(default)]
+    pub engine: EngineChoice,
+}
+
+impl Settings {
+    pub fn convert_options(&self) -> ConvertOptions {
+        ConvertOptions {
+            engine: self.engine,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error, Serialize, Type)]

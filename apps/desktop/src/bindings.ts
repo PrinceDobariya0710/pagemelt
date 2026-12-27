@@ -27,8 +27,8 @@ export const commands = {
 	export: (id: DocumentId, format: ExportFormat, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export", { id, format }, options),
 	/** Opens a link from a document in the system browser. The UI asks the user first. */
 	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
-	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("settings", undefined, options),
-	saveSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
+	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 };
 
 /** Events */
@@ -141,7 +141,7 @@ export type Check = {
 };
 
 /**  Why a block needs a person to look at it. */
-export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column";
+export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer";
 
 export type Document = Document_Serialize | Document_Deserialize;
 
@@ -187,6 +187,15 @@ export type Document_Serialize = {
 export type Engine = "text_layer" | { ocr: {
 	name: string,
 } };
+
+/**  Which engine reads the pages. */
+export type EngineChoice = 
+/**  Text layer when it is good, OCR otherwise. */
+"Auto" | 
+/**  Never OCR; pages without a good text layer are flagged. */
+"TextLayerOnly" | 
+/**  OCR every page, whatever its text layer says. */
+"OcrEveryPage";
 
 export type ExportFormat = "Markdown" | "Json";
 
@@ -245,10 +254,22 @@ export type Page_Serialize = {
 	checks: Check[],
 };
 
-export type Settings = {
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+export type Settings_Deserialize = {
 	theme: Theme,
 	save_folder: string,
 	language: Language,
+	/**  Missing in files saved by earlier versions. */
+	engine?: EngineChoice,
+};
+
+export type Settings_Serialize = {
+	theme: Theme,
+	save_folder: string,
+	language: Language,
+	/**  Missing in files saved by earlier versions. */
+	engine: EngineChoice,
 };
 
 export type Theme = "System" | "Light" | "Dark";
