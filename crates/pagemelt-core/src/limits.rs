@@ -1,0 +1,49 @@
+//! Hard upper bounds on work driven by outside input (PDFs, model output).
+//! Exceeding one is a typed error, never a hang or an unbounded allocation.
+
+/// Pages converted per document; later pages are refused with an error.
+pub const MAX_PAGES: u32 = 2_000;
+/// Longest side of a rendered page in pixels; the DPI is lowered to fit.
+pub const MAX_RENDER_SIDE_PX: u32 = 4_000;
+/// Row or column span accepted from a table model.
+pub const MAX_TABLE_SPAN: u32 = 1_000;
+/// Documents waiting in the queue.
+pub const MAX_QUEUE: usize = 1_000;
+/// Documents a worker converts before it is replaced, so engine leaks cannot grow.
+pub const WORKER_DOCUMENTS: u32 = 20;
+/// Time one page may take before its worker is killed.
+pub const PAGE_TIMEOUT_SECS: u64 = 120;
+/// DPI for OCR rendering before the side limit is applied.
+pub const OCR_DPI: f32 = 150.0;
+
+/// The DPI to render a page of `width_pt` x `height_pt` at, lowered so neither
+/// side exceeds [`MAX_RENDER_SIDE_PX`].
+pub fn render_dpi(width_pt: f32, height_pt: f32) -> f32 {
+    let longest_inches = width_pt.max(height_pt) / 72.0;
+    if longest_inches <= 0.0 || !longest_inches.is_finite() {
+        return OCR_DPI;
+    }
+    OCR_DPI.min(MAX_RENDER_SIDE_PX as f32 / longest_inches)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letter_page_renders_at_full_dpi() {
+        assert_eq!(render_dpi(612.0, 792.0), OCR_DPI);
+    }
+
+    #[test]
+    fn huge_page_is_capped_at_the_side_limit() {
+        // A 100-inch poster: 4000 px / 100 in = 40 dpi.
+        assert_eq!(render_dpi(7_200.0, 3_600.0), 40.0);
+    }
+
+    #[test]
+    fn broken_sizes_fall_back_to_default() {
+        assert_eq!(render_dpi(0.0, 0.0), OCR_DPI);
+        assert_eq!(render_dpi(f32::NAN, 10.0), OCR_DPI);
+    }
+}

@@ -2286,10 +2286,17 @@ version = "0.0.0"
 [[package]]
 name = "pagemelt-core"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
 
 [[package]]
 name = "pagemelt-engines"
 version = "0.0.0"
+dependencies = [
+ "pagemelt-core",
+]
 
 [[package]]
 name = "pagemelt-worker"
