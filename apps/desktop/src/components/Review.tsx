@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, engineLabel, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
-import type { BlockId, Doc, DocumentSummary } from "../types";
+import type { BlockId, Doc, DocumentSummary, EngineChoice } from "../types";
 import { FilesColumn } from "./FilesColumn";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
@@ -21,6 +21,9 @@ interface Props {
   summary: DocumentSummary;
   summaries: DocumentSummary[];
   settingsOpen: boolean;
+  /** The engine chosen in Settings, once they are loaded. */
+  engine?: EngineChoice;
+  onRefresh: () => Promise<void>;
   onPick: (id: number) => void;
   onAdd: () => void;
   onToggleSettings: () => void;
@@ -28,7 +31,7 @@ interface Props {
 }
 
 /** One open document: files, original page and result. Remounted per document. */
-export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onToggleSettings, onNotice }: Props) {
+export function Review({ summary, summaries, settingsOpen, engine, onRefresh, onPick, onAdd, onToggleSettings, onNotice }: Props) {
   const { id } = summary;
   const [doc, setDoc] = useState<Doc | null>(null);
   const [pageNo, setPageNo] = useState(1);
@@ -43,6 +46,7 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   const [image, setImage] = useState<{ page: number; url: string | null }>({ page: 0, url: null });
   const editor = useRef<EditorHandle>(null);
   const copiedTimer = useRef(0);
+  const ask = useRef<HTMLDialogElement>(null);
   const fail = (m: string) => onNotice("error", m);
   const { save, flush } = useFixSaver(id, fail);
 
@@ -129,6 +133,30 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
     }
   };
 
+  const rerun = async () => {
+    try {
+      await api.rerun(id);
+      setEdits({});
+      setSelected(null);
+      setDoc(await api.document(id));
+      await onRefresh();
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+
+  /** Asks first when there are fixes or confirmed checks to lose. */
+  const convertAgain = async () => {
+    try {
+      await flush();
+      const edited = (await api.documents()).find((d) => d.id === id)?.edited;
+      if (edited) ask.current?.showModal();
+      else await rerun();
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+
   const copy = async () => {
     if (!doc) return;
     try {
@@ -159,6 +187,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   keys.current = { next, confirm, exportDoc, step, first, last, toggleFiles, hasCheck: check !== null };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The confirmation dialog owns the keyboard while it is open.
+      if (e.target instanceof Element && e.target.closest("dialog")) return;
       const k = keys.current;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "e") return e.preventDefault(), void k.exportDoc();
@@ -182,7 +212,20 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
 
   return (
     <>
-      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} />
+      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} />
+      {engine && engine !== summary.engine && (
+        <div className="banner" role="status">
+          <span>Engine changed — Convert again to use {engineLabel(engine)}</span>
+          <button type="button" className="outline" onClick={convertAgain}>Convert again</button>
+        </div>
+      )}
+      <dialog ref={ask} className="ask" aria-labelledby="ask-text">
+        <p id="ask-text">Convert again with {engineLabel(engine ?? summary.engine)}? Your edits to this document will be replaced.</p>
+        <form method="dialog">
+          <button className="outline">Cancel</button>
+          <button type="button" className="solid" onClick={() => { ask.current?.close(); void rerun(); }}>Convert again</button>
+        </form>
+      </dialog>
       <div className="main" data-tab={tab} data-files={filesOpen ? "open" : "closed"}>
         <FilesColumn summaries={summaries} selectedId={id} openCount={checks.length} open={filesOpen} onToggle={toggleFiles} onPick={onPick} onAdd={onAdd} onNext={next} />
         {page ? (
@@ -225,6 +268,7 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
       <footer className="foot">
         <span>Page {shown} of {pageCount}</span>
         <span>About {total} tokens</span>
+        <span>Engine: {engineLabel(summary.engine)}{page ? ` · this page: ${page.source === "ocr" ? "OCR" : "text layer"}` : ""}</span>
         <span style={{ flex: 1 }} />
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="dotok" />On this computer</span>
       </footer>

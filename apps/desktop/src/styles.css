@@ -115,6 +115,10 @@ body{margin:0}
 .foot{display:flex;align-items:center;gap:24px;height:32px;padding:0 16px;border-top:1px solid var(--line);font:11.5px var(--mono);color:var(--muted);flex:none;white-space:nowrap;overflow:hidden}
 .dotok{width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .tabs{display:none}
+.ask{max-width:360px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px}
+.ask::backdrop{background:#0006}
+.ask p{margin:0 0 16px}
+.ask form{display:flex;justify-content:flex-end;gap:8px}
 .settings{position:absolute;top:52px;right:16px;z-index:3;width:288px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px;display:flex;flex-direction:column;gap:12px}
 .settings .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .settings .row>span:first-child,.settings .row>label{color:var(--muted)}

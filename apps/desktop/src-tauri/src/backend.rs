@@ -23,6 +23,12 @@ pub trait Backend: Send + Sync {
     /// Queues PDFs. Errors when a path is not a readable PDF; nothing is queued then.
     fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError>;
 
+    /// Converts a document again with the current settings, dropping its fixes.
+    ///
+    /// # Errors
+    /// Unknown document, a file that is gone, or Indra models not downloaded.
+    fn rerun(&self, id: DocumentId) -> Result<(), AppError>;
+
     /// The document as the user sees it: fixes applied, confirmed checks removed,
     /// and only the pages converted so far.
     fn document(&self, id: DocumentId) -> Result<Document, AppError>;

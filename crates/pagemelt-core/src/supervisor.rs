@@ -19,7 +19,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use crate::document::{BlockId, Check, Document, DocumentId, Fixes, JobState, Page, PageNumber};
 use crate::engine::require_pdf;
 use crate::limits;
-use crate::options::ConvertOptions;
+use crate::options::{ConvertOptions, EngineChoice};
 use crate::worker::{Event, ImageSize, Request};
 
 /// How often the worker's memory use is read.
@@ -85,6 +85,10 @@ pub struct DocumentOverview {
     pub state: JobState,
     /// Pages with an open check, in order, without repeats.
     pub check_pages: Vec<u32>,
+    /// The engine choice the document was converted with.
+    pub engine: EngineChoice,
+    /// The user has fixes or confirmed checks, which [`Library::rerun`] would drop.
+    pub edited: bool,
 }
 
 /// Progress, delivered to the callback given to [`Library::new`].
@@ -115,6 +119,8 @@ struct DocState {
     failed: BTreeMap<u32, String>,
     state: JobState,
     total: u32,
+    /// Counts reruns, so a job started before one can no longer write here.
+    run: u32,
     /// Kept apart from engine output so a retry never loses them.
     fixes: Fixes,
     confirmed: BTreeSet<BlockId>,
@@ -125,6 +131,7 @@ impl DocState {
         Self {
             path,
             options,
+            run: 0,
             pages: BTreeMap::new(),
             failed: BTreeMap::new(),
             state: JobState::Waiting,
@@ -155,8 +162,18 @@ struct Inner {
     docs: BTreeMap<DocumentId, DocState>,
     paused: bool,
     shutdown: bool,
-    running: Option<DocumentId>,
+    /// The document being converted and its `run` when that job started.
+    running: Option<(DocumentId, u32)>,
     cancel_running: bool,
+}
+
+impl Inner {
+    /// Where the running job writes; `None` once a rerun has replaced its document.
+    fn running_doc(&mut self) -> Option<(DocumentId, &mut DocState)> {
+        let (id, run) = self.running?;
+        let doc = self.docs.get_mut(&id).filter(|d| d.run == run)?;
+        Some((id, doc))
+    }
 }
 
 struct Shared {
@@ -174,6 +191,17 @@ impl Shared {
         if let Some(doc) = self.lock().docs.get_mut(&id) {
             doc.state = state.clone();
         }
+        (self.callback)(LibraryEvent::State { id, state });
+    }
+
+    /// Records and reports the running job's state, unless it has been replaced.
+    fn report_running(&self, state: JobState) {
+        let mut inner = self.lock();
+        let Some((id, doc)) = inner.running_doc() else {
+            return;
+        };
+        doc.state = state.clone();
+        drop(inner);
         (self.callback)(LibraryEvent::State { id, state });
     }
 }
@@ -274,8 +302,7 @@ impl Library {
         options: &ConvertOptions,
     ) -> Result<Vec<DocumentId>, LibraryError> {
         if let Some(bad) = paths.iter().find(|p| require_pdf(p).is_err()) {
-            let name = bad.file_name().unwrap_or(bad.as_os_str());
-            return Err(LibraryError::NotAPdf(name.to_string_lossy().into_owned()));
+            return Err(not_a_pdf(bad));
         }
         self.queue(paths, options)
     }
@@ -398,6 +425,8 @@ impl Library {
                     pages: doc.total,
                     state: doc.state.clone(),
                     check_pages,
+                    engine: doc.options.engine,
+                    edited: !doc.fixes.is_empty() || !doc.confirmed.is_empty(),
                 }
             })
             .collect()
@@ -506,7 +535,8 @@ impl Library {
         if !inner.docs.contains_key(&id) {
             return Err(LibraryError::UnknownDocument(id));
         }
-        if inner.running == Some(id) {
+        let run = inner.docs[&id].run;
+        if inner.running == Some((id, run)) {
             inner.cancel_running = true;
             return Ok(());
         }
@@ -517,6 +547,50 @@ impl Library {
         if was_queued {
             self.shared.set_state(id, cancelled());
         }
+        Ok(())
+    }
+
+    /// Converts a whole document again with `options`. A job running or queued for
+    /// it is stopped, and its pages, checks, fixes and confirmations are dropped,
+    /// so ask the user first when [`DocumentOverview::edited`] is true. The
+    /// document keeps its id.
+    ///
+    /// # Errors
+    /// [`LibraryError::UnknownDocument`], [`LibraryError::NotAPdf`] when the file
+    /// is no longer a readable PDF, [`LibraryError::QueueFull`]. Nothing is
+    /// dropped on error.
+    pub fn rerun(&self, id: DocumentId, options: &ConvertOptions) -> Result<(), LibraryError> {
+        let path = self
+            .shared
+            .lock()
+            .docs
+            .get(&id)
+            .map(|d| d.path.clone())
+            .ok_or(LibraryError::UnknownDocument(id))?;
+        // Checked first: results must not be thrown away for a file that has gone.
+        require_pdf(&path).map_err(|_| not_a_pdf(&path))?;
+        let mut inner = self.shared.lock();
+        let others = inner.queue.iter().filter(|job| job_id(job) != id).count();
+        if others >= limits::MAX_QUEUE {
+            return Err(LibraryError::QueueFull);
+        }
+        let Some(run) = inner.docs.get(&id).map(|d| d.run + 1) else {
+            return Err(LibraryError::UnknownDocument(id));
+        };
+        inner.queue.retain(|job| job_id(job) != id);
+        if inner.running.is_some_and(|(running, _)| running == id) {
+            inner.cancel_running = true;
+        }
+        let mut doc = DocState::new(path, options.clone());
+        doc.run = run;
+        inner.docs.insert(id, doc);
+        inner.queue.push_back(Job::Whole(id));
+        drop(inner);
+        self.shared.wake.notify_all();
+        (self.shared.callback)(LibraryEvent::State {
+            id,
+            state: JobState::Waiting,
+        });
         Ok(())
     }
 
@@ -573,6 +647,11 @@ impl Drop for Library {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn not_a_pdf(path: &Path) -> LibraryError {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    LibraryError::NotAPdf(name.to_string_lossy().into_owned())
 }
 
 fn job_id(job: &Job) -> DocumentId {
@@ -753,7 +832,8 @@ impl Runner {
                 let Some(job) = inner.queue.pop_front() else {
                     continue;
                 };
-                inner.running = Some(job_id(&job));
+                let id = job_id(&job);
+                inner.running = inner.docs.get(&id).map(|d| (id, d.run));
                 inner.cancel_running = false;
                 job
             };
@@ -789,7 +869,7 @@ impl Runner {
             (doc.path.clone(), doc.total)
         };
         if last.is_some() {
-            self.shared.set_state(id, converting(&self.shared, id));
+            self.shared.report_running(converting(&self.shared, id));
         }
         let mut cursor = first;
         let mut deaths = 0;
@@ -802,7 +882,7 @@ impl Runner {
                 Outcome::Finished => break,
                 Outcome::Cancelled => {
                     self.worker = None;
-                    self.shared.set_state(id, cancelled());
+                    self.shared.report_running(cancelled());
                     return;
                 }
                 Outcome::Fatal(reason) => {
@@ -817,7 +897,7 @@ impl Runner {
                         dead_end = Some((None, reason));
                         break;
                     }
-                    self.fail_page(id, cursor, reason.clone());
+                    self.fail_page(cursor, reason.clone());
                     cursor += 1;
                     if deaths >= MAX_CONSECUTIVE_DEATHS {
                         dead_end = Some((Some(cursor - 1), reason));
@@ -827,14 +907,15 @@ impl Runner {
             }
         }
         if let Some((page, reason)) = dead_end {
-            self.shared.set_state(id, JobState::Failed { page, reason });
+            self.shared
+                .report_running(JobState::Failed { page, reason });
         } else {
-            self.shared.set_state(id, final_state(&self.shared, id));
+            self.shared.report_running(final_state(&self.shared, id));
         }
     }
 
-    fn fail_page(&self, id: DocumentId, page: u32, reason: String) {
-        if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+    fn fail_page(&self, page: u32, reason: String) {
+        if let Some((_, doc)) = self.shared.lock().running_doc() {
             doc.failed.insert(page, reason);
         }
     }
@@ -886,10 +967,10 @@ impl Runner {
             match event {
                 Event::Opened { pages } => {
                     *total = pages;
-                    if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+                    if let Some((_, doc)) = self.shared.lock().running_doc() {
                         doc.total = pages;
                     }
-                    self.shared.set_state(id, converting(&self.shared, id));
+                    self.shared.report_running(converting(&self.shared, id));
                 }
                 Event::Page { page } => {
                     if !page_in_range(page.number.get(), *cursor, *total, last) {
@@ -908,7 +989,7 @@ impl Runner {
                         return Outcome::Died(format!("worker failed page {page} out of order"));
                     }
                     *cursor = page.saturating_add(1);
-                    self.fail_page(id, page, reason);
+                    self.fail_page(page, reason);
                 }
                 Event::Finished => return Outcome::Finished,
                 Event::Fatal { reason } => return Outcome::Fatal(reason),
@@ -920,12 +1001,14 @@ impl Runner {
     }
 
     fn keep_page(&self, id: DocumentId, page: Page) {
-        if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+        if let Some((_, doc)) = self.shared.lock().running_doc() {
             doc.failed.remove(&page.number.get());
             doc.pages.insert(page.number, page.clone());
+        } else {
+            return;
         }
         (self.shared.callback)(LibraryEvent::Page { id, page });
-        self.shared.set_state(id, converting(&self.shared, id));
+        self.shared.report_running(converting(&self.shared, id));
     }
 }
 

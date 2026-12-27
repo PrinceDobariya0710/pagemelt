@@ -18,6 +18,10 @@ pub struct DocumentSummary {
     pub state: JobState,
     /// 1-based pages that still have an open check, for the page strip.
     pub check_pages: Vec<u32>,
+    /// The engine choice it was converted with.
+    pub engine: EngineChoice,
+    /// It has fixes or confirmed checks that converting again would replace.
+    pub edited: bool,
 }
 
 /// Emitted whenever a document changes state. At most 10 per second per document.

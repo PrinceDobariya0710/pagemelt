@@ -1,5 +1,5 @@
 // Pure UI logic: no React, no Tauri. Kept here so it can be tested without a window.
-import type { BBox, Block, BlockId, Doc, DocumentSummary, JobState, Page } from "../types";
+import type { BBox, Block, BlockId, Doc, DocumentSummary, EngineChoice, JobState, Page } from "../types";
 
 export const blockKey = (id: BlockId): string => `${id.page}:${id.index}`;
 export const sameBlock = (a: BlockId | null, b: BlockId | null): boolean =>
@@ -206,3 +206,15 @@ export function serialQueue() {
     };
   };
 }
+
+// ---- Engines --------------------------------------------------------------------------
+
+export const ENGINES: [EngineChoice, string][] = [
+  ["Auto", "Auto"],
+  ["TextLayerOnly", "Text layer only"],
+  ["OcrEveryPage", "OCR every page"],
+  ["Indra", "Indra OCR (multilingual)"],
+  ["IndraTiny", "Indra Tiny (Latin)"],
+];
+
+export const engineLabel = (engine: EngineChoice): string => ENGINES.find(([v]) => v === engine)?.[1] ?? engine;

@@ -97,6 +97,8 @@ export function App() {
             summary={current}
             summaries={summaries}
             settingsOpen={settingsOpen}
+            engine={settings?.engine}
+            onRefresh={refresh}
             onPick={setPicked}
             onAdd={choose}
             onToggleSettings={toggleSettings}

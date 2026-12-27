@@ -26,6 +26,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::documents,
             commands::add_files,
             commands::document,
+            commands::rerun,
             commands::page_image,
             commands::save_fix,
             commands::confirm_check,

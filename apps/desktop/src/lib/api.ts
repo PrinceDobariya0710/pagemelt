@@ -16,6 +16,7 @@ export const api = {
   documents: () => commands.documents(),
   addFiles: (paths: string[]) => commands.addFiles(paths),
   document: (id: DocumentId) => commands.document(id),
+  rerun: (id: DocumentId) => commands.rerun(id),
   pageImageUrl: async (id: DocumentId, page: PageNumber, size: ImageSize = "Page") =>
     convertFileSrc(await commands.pageImage(id, page, size)),
   saveFix: (id: DocumentId, block: BlockId, markdown: string) => commands.saveFix(id, block, markdown),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, chooseFolder } from "../lib/api";
+import { ENGINES } from "../lib/logic";
 import { IndraModels } from "./IndraModels";
 import type { EngineChoice, LanguageInfo, Settings, Support, Theme } from "../types";
 
@@ -8,13 +9,6 @@ const LANGUAGE_GROUPS: [Support, string][] = [
   ["Tested", "Tested"],
   ["Experimental", "Experimental"],
   ["NeedsPack", "Needs a language pack (coming soon)"],
-];
-const ENGINES: [EngineChoice, string][] = [
-  ["Auto", "Auto"],
-  ["TextLayerOnly", "Text layer only"],
-  ["OcrEveryPage", "OCR every page"],
-  ["Indra", "Indra OCR (multilingual)"],
-  ["IndraTiny", "Indra Tiny (Latin)"],
 ];
 // Maker and licence are shown with every choice (docs/PLAN.md, "Engine picker").
 const LITEPARSE = "LiteParse by LlamaIndex, Apache-2.0";
@@ -72,7 +66,7 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
         </div>
         <p id="engine-note" className="note">{ENGINE_NOTES[settings.engine]}</p>
         {(settings.engine === "Indra" || settings.engine === "IndraTiny") && <IndraModels key={settings.engine} engine={settings.engine} />}
-        <p className="note">Applies to files you add from now on.</p>
+        <p className="note">Applies to files you add from now on, and to Convert again.</p>
       </details>
     </div>
   );

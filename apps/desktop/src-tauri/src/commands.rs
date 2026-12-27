@@ -30,6 +30,12 @@ pub fn add_files(
     backend.add_files(paths.into_iter().map(PathBuf::from).collect())
 }
 
+/// Converts a document again with the current settings. The UI confirms first.
+#[tauri::command]
+pub fn rerun(backend: Shared<'_>, id: DocumentId) -> Result<(), AppError> {
+    backend.rerun(id)
+}
+
 #[tauri::command]
 pub fn document(backend: Shared<'_>, id: DocumentId) -> Result<Document, AppError> {
     backend.document(id)

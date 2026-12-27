@@ -10,6 +10,8 @@ export const commands = {
 	documents: (options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("documents", undefined, options),
 	addFiles: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("add_files", { paths }, options),
 	document: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<Document_Serialize>("document", { id }, options),
+	/** Converts a document again with the current settings. The UI confirms first. */
+	rerun: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<null>("rerun", { id }, options),
 	/**
 	 * A path to a PNG of the page; the UI loads it through the asset protocol.
 	 * 
@@ -165,6 +167,10 @@ export type DocumentSummary_Deserialize = {
 	state: JobState_Deserialize,
 	/**  1-based pages that still have an open check, for the page strip. */
 	check_pages: number[],
+	/**  The engine choice it was converted with. */
+	engine: EngineChoice,
+	/**  It has fixes or confirmed checks that converting again would replace. */
+	edited: boolean,
 };
 
 /**  One row in the files column. */
@@ -175,6 +181,10 @@ export type DocumentSummary_Serialize = {
 	state: JobState_Serialize,
 	/**  1-based pages that still have an open check, for the page strip. */
 	check_pages: number[],
+	/**  The engine choice it was converted with. */
+	engine: EngineChoice,
+	/**  It has fixes or confirmed checks that converting again would replace. */
+	edited: boolean,
 };
 
 export type Document_Deserialize = {

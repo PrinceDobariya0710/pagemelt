@@ -152,7 +152,8 @@ pub struct Document {
     pub pages: Vec<Page>,
 }
 
-/// User fixes, kept apart from engine output so a re-run never loses them.
+/// User fixes, kept apart from engine output so a page retry never loses them.
+/// Converting the whole document again drops them.
 pub type Fixes = BTreeMap<BlockId, String>;
 
 /// Where a document is in its life. Finished pages are kept on failure.

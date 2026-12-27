@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use pagemelt_core::document::{BlockId, DocumentId, JobState, PageNumber};
 use pagemelt_core::limits;
+use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
 use pagemelt_core::worker::ImageSize;
 
@@ -402,4 +403,92 @@ fn a_render_that_crashes_or_bloats_is_an_error_not_a_hang() {
             "{mode}"
         );
     }
+}
+
+/// A file that passes the PDF check; the fake worker never reads it.
+fn pdf(dir: &std::path::Path) -> PathBuf {
+    let file = dir.join("a.pdf");
+    std::fs::write(&file, "%PDF-1.7\n").unwrap();
+    file
+}
+
+fn with_engine(engine: EngineChoice) -> ConvertOptions {
+    ConvertOptions {
+        engine,
+        ..ConvertOptions::default()
+    }
+}
+
+#[test]
+fn rerun_converts_again_with_the_new_options_and_drops_edits() {
+    let r = rig("rerun", "ok", |_| {});
+    let id = r.lib.add(pdf(&r.dir)).unwrap();
+    assert_eq!(wait_done(&r.lib, id), JobState::Ready);
+    r.lib.save_fix(id, block(2, 0), "fixed".into()).unwrap();
+    assert!(r.lib.overview()[0].edited);
+
+    // The fake has no OCR, so failed pages show the new choice reached the worker.
+    r.lib
+        .rerun(id, &with_engine(EngineChoice::OcrEveryPage))
+        .unwrap();
+    assert!(matches!(wait_done(&r.lib, id), JobState::Failed { .. }));
+    let row = r.lib.overview().remove(0);
+    assert_eq!((row.id, row.engine), (id, EngineChoice::OcrEveryPage));
+    assert!(!row.edited);
+    assert!(page_numbers(&r.lib, id).is_empty());
+
+    r.lib
+        .rerun(id, &with_engine(EngineChoice::TextLayerOnly))
+        .unwrap();
+    assert_eq!(wait_done(&r.lib, id), JobState::Ready);
+    assert_eq!(page_numbers(&r.lib, id), vec![1, 2, 3]);
+    assert_ne!(r.lib.view(id).unwrap().pages[1].blocks[0].markdown, "fixed");
+}
+
+#[test]
+fn rerun_replaces_a_running_job() {
+    let r = rig("rerun-running", "hang", |c| {
+        // Only the rerun can end the hung job in time.
+        c.page_timeout = Duration::from_secs(60);
+        let once = c.models.join("once").to_string_lossy().into_owned();
+        c.worker_env.push(("PAGEMELT_FAKE_ONCE".into(), once));
+    });
+    let id = r.lib.add(pdf(&r.dir)).unwrap();
+    let start = Instant::now();
+    while !r.dir.join("once").exists() || page_numbers(&r.lib, id).is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30), "never hung");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    r.lib.rerun(id, &ConvertOptions::default()).unwrap();
+    assert_eq!(wait_done(&r.lib, id), JobState::Ready);
+    assert_eq!(page_numbers(&r.lib, id), vec![1, 2, 3]);
+    let replaced_job_reported = r.events.lock().unwrap().iter().any(|e| {
+        matches!(
+            e,
+            LibraryEvent::State {
+                state: JobState::Failed { .. },
+                ..
+            }
+        )
+    });
+    assert!(!replaced_job_reported);
+}
+
+#[test]
+fn rerun_of_an_unknown_or_vanished_document_changes_nothing() {
+    let r = rig("rerun-bad", "ok", |_| {});
+    let file = pdf(&r.dir);
+    let id = r.lib.add(&file).unwrap();
+    wait_done(&r.lib, id);
+    let options = ConvertOptions::default();
+    assert!(matches!(
+        r.lib.rerun(DocumentId(0), &options),
+        Err(LibraryError::UnknownDocument(_))
+    ));
+    std::fs::remove_file(file).unwrap();
+    assert!(matches!(
+        r.lib.rerun(id, &options),
+        Err(LibraryError::NotAPdf(_))
+    ));
+    assert_eq!(page_numbers(&r.lib, id), vec![1, 2, 3]);
 }

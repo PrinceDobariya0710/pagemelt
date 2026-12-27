@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 use pagemelt_core::indra::{self, Variant};
-use pagemelt_core::options::EngineChoice;
+use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
 use pagemelt_core::worker::ImageSize;
 
@@ -89,6 +89,23 @@ impl LibraryBackend {
         }
     }
 
+    /// The options of the current settings.
+    ///
+    /// # Errors
+    /// [`AppError::Invalid`] when they need Indra models that are not downloaded.
+    fn options(&self) -> Result<ConvertOptions, AppError> {
+        let options = self
+            .settings
+            .get()
+            .convert_options(self.indra_models.clone());
+        if let Some(variant) = options.engine.indra()
+            && !indra::installed(&variant.dir(&self.indra_models), variant)
+        {
+            return Err(AppError::Invalid(indra::NOT_DOWNLOADED.into()));
+        }
+        Ok(options)
+    }
+
     fn summary_list(&self) -> Vec<DocumentSummary> {
         self.library
             .overview()
@@ -102,6 +119,8 @@ impl LibraryBackend {
                 pages: d.pages,
                 state: d.state,
                 check_pages: d.check_pages,
+                engine: d.engine,
+                edited: d.edited,
             })
             .collect()
     }
@@ -138,15 +157,7 @@ impl Backend for LibraryBackend {
     }
 
     fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError> {
-        let options = self
-            .settings
-            .get()
-            .convert_options(self.indra_models.clone());
-        if let Some(variant) = options.engine.indra()
-            && !indra::installed(&variant.dir(&self.indra_models), variant)
-        {
-            return Err(AppError::Invalid(indra::NOT_DOWNLOADED.into()));
-        }
+        let options = self.options()?;
         let added = self.library.add_all(paths, &options)?;
         let mut list = self.summary_list();
         list.retain(|d| added.contains(&d.id));
@@ -155,6 +166,10 @@ impl Backend for LibraryBackend {
 
     fn document(&self, id: DocumentId) -> Result<Document, AppError> {
         self.library.view(id).ok_or(AppError::NotFound)
+    }
+
+    fn rerun(&self, id: DocumentId) -> Result<(), AppError> {
+        Ok(self.library.rerun(id, &self.options()?)?)
     }
 
     fn page_image(
@@ -262,6 +277,8 @@ mod tests {
         settings.engine = EngineChoice::IndraTiny;
         backend.save_settings(settings).unwrap();
         let refused = backend.add_files(vec!["a.pdf".into()]);
+        assert!(matches!(refused, Err(AppError::Invalid(m)) if m == indra::NOT_DOWNLOADED));
+        let refused = backend.rerun(DocumentId(1));
         assert!(matches!(refused, Err(AppError::Invalid(m)) if m == indra::NOT_DOWNLOADED));
         std::fs::remove_dir_all(dir).unwrap();
     }
