@@ -2295,7 +2295,13 @@ dependencies = [
 name = "pagemelt-engines"
 version = "0.0.0"
 dependencies = [
+ "image",
+ "liteparse",
+ "oar-ocr",
  "pagemelt-core",
+ "pretty_assertions",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
