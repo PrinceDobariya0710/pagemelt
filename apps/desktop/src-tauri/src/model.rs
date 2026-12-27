@@ -4,7 +4,7 @@ use pagemelt_core::document::{DocumentId, JobState};
 use pagemelt_core::language::Language;
 use std::path::PathBuf;
 
-use pagemelt_core::options::{ConvertOptions, DEFAULT_CHANDRA_ENDPOINT, EngineChoice};
+use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
@@ -78,13 +78,6 @@ pub struct Settings {
     /// Missing in files saved by earlier versions.
     #[serde(default)]
     pub engine: EngineChoice,
-    /// The user's own Chandra server; only addresses on this computer are used.
-    #[serde(default = "default_chandra_endpoint")]
-    pub chandra_endpoint: String,
-}
-
-pub fn default_chandra_endpoint() -> String {
-    DEFAULT_CHANDRA_ENDPOINT.into()
 }
 
 impl Settings {
@@ -92,7 +85,6 @@ impl Settings {
         ConvertOptions {
             engine: self.engine,
             language: self.language.clone(),
-            chandra_endpoint: self.chandra_endpoint.clone(),
             indra_models,
         }
     }

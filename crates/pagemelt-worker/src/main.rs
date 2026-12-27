@@ -18,7 +18,7 @@ use pagemelt_core::document::PageNumber;
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 use pagemelt_core::indra::Variant;
 use pagemelt_core::limits;
-use pagemelt_core::options::{ConvertOptions, EngineChoice};
+use pagemelt_core::options::ConvertOptions;
 use pagemelt_core::worker::{Event, ImageSize, Request};
 
 type Loader = fn(&Path) -> Result<Box<dyn OcrEngine>, EngineError>;
@@ -201,13 +201,6 @@ fn convert(
         load,
         engine: RefCell::new(kept.map(|(_, e)| e)),
     };
-    // Chandra lives in the user's server, so there is nothing to load or keep.
-    let chandra = (options.engine == EngineChoice::Chandra).then(|| {
-        pagemelt_engines::connect_chandra(&options.chandra_endpoint).map_err(|e| match e {
-            EngineError::Ocr(reason) => reason,
-            other => other.to_string(),
-        })
-    });
     for number in (*pages.start()).max(1)..=(*pages.end()).min(count) {
         if number > limits::MAX_PAGES {
             emit(&Event::PageFailed {
@@ -227,13 +220,7 @@ fn convert(
         }
         // shortcut: `options.language` changes nothing while one PP-OCRv6 model reads
         // every offered language; a language pack picks its model in `load_ocr`.
-        let converted = match &chandra {
-            None => convert_page(reader.as_ref(), &ocr, page, options.engine),
-            Some(Ok(chandra)) => {
-                convert_page(reader.as_ref(), chandra.as_ref(), page, options.engine)
-            }
-            Some(Err(reason)) => Err(EngineError::Ocr(reason.clone())),
-        };
+        let converted = convert_page(reader.as_ref(), &ocr, page, options.engine);
         match converted {
             Ok(page) => emit(&Event::Page { page })?,
             Err(e) => emit(&Event::PageFailed {

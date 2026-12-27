@@ -7,7 +7,6 @@ const TITLES: Record<CheckReason, string> = {
   uneven_table_rows: "Check this table",
   empty_label_column: "Check this table",
   poor_text_layer: "Little or no readable text",
-  model_output: "Check this page",
 };
 
 interface Props {

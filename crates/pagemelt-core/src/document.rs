@@ -78,9 +78,6 @@ pub enum BlockKind {
     PageFooter,
 }
 
-/// The engine name on blocks read by Chandra.
-pub const CHANDRA_NAME: &str = "Chandra";
-
 /// The engine name on blocks read by Indra OCR.
 pub const INDRA_NAME: &str = "Indra";
 
@@ -119,8 +116,6 @@ pub enum CheckReason {
     UnevenTableRows,
     EmptyLabelColumn,
     PoorTextLayer,
-    /// A vision model wrote the page and reports no confidence.
-    ModelOutput,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

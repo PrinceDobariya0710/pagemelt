@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use crate::model::{AppError, Settings, Theme, default_chandra_endpoint};
+use pagemelt_core::options::EngineChoice;
+use serde::Deserialize;
+
+use crate::model::{AppError, Settings, Theme};
 
 #[derive(Debug)]
 pub struct SettingsStore {
@@ -17,7 +20,7 @@ impl SettingsStore {
         let file = config_dir.join("settings.json");
         let value = std::fs::read(&file)
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+            .and_then(|b| parse(&b))
             .unwrap_or_else(|| Settings {
                 theme: Theme::System,
                 save_folder: home
@@ -27,7 +30,6 @@ impl SettingsStore {
                     .to_string(),
                 language: Default::default(),
                 engine: Default::default(),
-                chandra_endpoint: default_chandra_endpoint(),
             });
         Self {
             file,
@@ -55,6 +57,19 @@ impl SettingsStore {
     }
 }
 
+/// An engine this version does not have (Chandra was removed) becomes the default,
+/// without losing the other settings.
+fn parse(json: &[u8]) -> Option<Settings> {
+    let mut saved: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let fields = saved.as_object_mut()?;
+    if let Some(engine) = fields.get("engine")
+        && EngineChoice::deserialize(engine).is_err()
+    {
+        fields.remove("engine");
+    }
+    serde_json::from_value(saved).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +84,22 @@ mod tests {
         assert_eq!(
             SettingsStore::load(&dir, Path::new("/home")).get(),
             settings
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_that_still_say_chandra_load_as_auto() {
+        let dir = std::env::temp_dir().join(format!("pagemelt-chandra-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = r#"{"theme":"Dark","save_folder":"/out","language":"English",
+            "engine":"Chandra","chandra_endpoint":"http://127.0.0.1:8000/v1"}"#;
+        std::fs::write(dir.join("settings.json"), saved).unwrap();
+        let loaded = SettingsStore::load(&dir, Path::new("/home")).get();
+        assert_eq!(loaded.engine, EngineChoice::Auto);
+        assert_eq!(
+            (loaded.theme, loaded.save_folder.as_str()),
+            (Theme::Dark, "/out")
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

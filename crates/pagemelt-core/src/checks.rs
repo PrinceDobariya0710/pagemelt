@@ -2,7 +2,7 @@
 //! broken table (the text can be right and the structure wrong), so tables get
 //! their own structural checks.
 
-use crate::document::{BlockId, BlockKind, CHANDRA_NAME, Check, CheckReason, Engine, Page};
+use crate::document::{BlockId, BlockKind, Check, CheckReason, Engine, Page};
 
 /// OCR lines below this confidence are flagged.
 const LOW_CONFIDENCE: f32 = 0.80;
@@ -20,9 +20,6 @@ pub fn find(page: &Page) -> Vec<Check> {
 
         if from_ocr && block.confidence.is_some_and(|c| c < LOW_CONFIDENCE) {
             flag(CheckReason::LowConfidence);
-        }
-        if matches!(&block.engine, Engine::Ocr { name } if name == CHANDRA_NAME) {
-            flag(CheckReason::ModelOutput);
         }
         if block.kind != BlockKind::Table {
             continue;
@@ -127,15 +124,6 @@ mod tests {
         let uneven = "| Item | Qty |\n|---|---|\n| Room | 3 | 13,500 |";
         let p = page_with(BlockKind::Table, uneven, Engine::TextLayer, None);
         assert_eq!(reasons(&p), vec![CheckReason::UnevenTableRows]);
-    }
-
-    #[test]
-    fn chandra_output_is_always_flagged() {
-        let chandra = Engine::Ocr {
-            name: CHANDRA_NAME.into(),
-        };
-        let p = page_with(BlockKind::Paragraph, "text", chandra, None);
-        assert_eq!(reasons(&p), vec![CheckReason::ModelOutput]);
     }
 
     #[test]

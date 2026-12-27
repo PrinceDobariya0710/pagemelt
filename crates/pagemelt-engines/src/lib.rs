@@ -3,9 +3,7 @@
 //!
 //! This is the only crate allowed `unsafe`, and every use needs a `// SAFETY:` comment.
 
-mod chandra;
 mod escape;
-mod html;
 mod indra;
 mod liteparse_reader;
 mod structure_ocr;
@@ -39,15 +37,6 @@ pub fn open_pdf(path: &Path) -> Result<Box<dyn PdfReader>, EngineError> {
 /// [`EngineError::Ocr`] when a model file is missing or fails to load.
 pub fn load_ocr(models: &Path) -> Result<Box<dyn OcrEngine>, EngineError> {
     Ok(Box::new(structure_ocr::StructureOcr::load(models)?))
-}
-
-/// Connects the opt-in Chandra engine to a server the user runs on this computer.
-/// Nothing is contacted until the first page is read.
-///
-/// # Errors
-/// [`EngineError::Ocr`] when `endpoint` is not a loopback HTTP address.
-pub fn connect_chandra(endpoint: &str) -> Result<Box<dyn OcrEngine>, EngineError> {
-    Ok(Box::new(chandra::ChandraOcr::new(endpoint)?))
 }
 
 /// Loads Indra OCR from a downloaded model folder (`pagemelt_core::indra`).

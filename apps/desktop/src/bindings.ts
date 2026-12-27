@@ -147,9 +147,7 @@ export type Check = {
 };
 
 /**  Why a block needs a person to look at it. */
-export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer" | 
-/**  A vision model wrote the page and reports no confidence. */
-"model_output";
+export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer";
 
 export type Document = Document_Serialize | Document_Deserialize;
 
@@ -204,8 +202,6 @@ export type EngineChoice =
 "TextLayerOnly" | 
 /**  OCR every page, whatever its text layer says. */
 "OcrEveryPage" | 
-/**  Every page is read by a Chandra server the user runs on this computer. */
-"Chandra" | 
 /**  Text layer when it is good, Indra OCR (multilingual, handwriting) otherwise. */
 "Indra" | 
 /**  Text layer when it is good, Indra OCR's tiny Latin-only models otherwise. */
@@ -300,8 +296,6 @@ export type Settings_Deserialize = {
 	language: Language,
 	/**  Missing in files saved by earlier versions. */
 	engine?: EngineChoice,
-	/**  The user's own Chandra server; only addresses on this computer are used. */
-	chandra_endpoint?: string,
 };
 
 export type Settings_Serialize = {
@@ -310,8 +304,6 @@ export type Settings_Serialize = {
 	language: Language,
 	/**  Missing in files saved by earlier versions. */
 	engine: EngineChoice,
-	/**  The user's own Chandra server; only addresses on this computer are used. */
-	chandra_endpoint: string,
 };
 
 /**  How far a language can be relied on. */

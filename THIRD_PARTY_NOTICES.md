@@ -14,7 +14,7 @@ This list is kept by hand until releases start. From phase 4 it is generated fro
 | PP-OCRv6 models | PaddlePaddle | Apache 2.0 (confirmed per file before shipping) | Planned default OCR |
 | ONNX Runtime | Microsoft | MIT | Planned |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) and tessdata | Tesseract contributors | Apache 2.0 | Planned language packs |
-| [ureq](https://github.com/algesten/ureq), url, base64 | their authors | MIT or Apache 2.0 | Used to reach a local Chandra server |
+| [ureq](https://github.com/algesten/ureq) | its authors | MIT or Apache 2.0 | Used to download models the user asks for |
 
 ## Indra OCR
 
@@ -28,10 +28,6 @@ The model weights are not bundled. When the user asks, Pagemelt downloads them f
 | [Indra Tiny](https://huggingface.co/datalab-to/indra-tiny/blob/2b41efa372d795ef8e30eb1e44d3e23600dce3bf/LICENSE) | Datalab | Apache 2.0 |
 
 The port also uses the `unicode-bidi`, `unicode-normalization`, `unicode-properties`, `unicode-script`, `crc32fast`, `flate2`, `sha2` (MIT or Apache 2.0) and `rustls` (Apache 2.0, ISC or MIT) crates.
-
-## Engines you run yourself
-
-[Chandra](https://github.com/datalab-to/chandra) by Datalab: code Apache 2.0, [model weights under a modified OpenRAIL-M licence](https://github.com/datalab-to/chandra/blob/master/MODEL_LICENSE). Not bundled or downloaded; Pagemelt sends page images to a server you run on this computer and includes Chandra's Apache 2.0 OCR prompt.
 
 ## Fonts
 
