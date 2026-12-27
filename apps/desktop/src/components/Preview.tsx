@@ -27,6 +27,8 @@ export default function Preview({ markdown }: { markdown: string }) {
 
   const components: Components = {
     a: ({ href, children }) => <Link href={href} onAsk={setAsked}>{children}</Link>,
+    // Wide tables scroll sideways instead of squeezing numbers into fragments.
+    table: ({ children }) => <div className="table-scroll" tabIndex={0} role="region" aria-label="Table, scrolls sideways"><table>{children}</table></div>,
     img: ({ alt }) => <span>[Image{alt ? `: ${alt}` : ""}]</span>,
   };
   const open = async (url: string) => {
