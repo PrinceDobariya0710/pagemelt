@@ -108,7 +108,7 @@ MCP server (`rmcp`, only folders the user allows), watch folder, page references
 
 Decided 27 Dec 2026:
 
-1. **Phase order: strict.** No UI work before exit test 1 passes.
+1. **Phase order:** first decided strict; **changed the same day**: build the app (phases 2–3) now, finish the phase 1 benchmark later. Exit test 1 still runs before any public release.
 2. **Language:** "Auto" uses the text layer or PP-OCRv6 (Latin, Chinese, Japanese). Hindi, Gujarati and other Tesseract languages are picked explicitly and download their pack.
 3. **Fonts:** bundle Geist and Geist Mono (SIL OFL) in the app.
 
