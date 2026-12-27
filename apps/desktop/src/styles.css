@@ -132,7 +132,7 @@ body{margin:0}
 .preview .table-scroll table{margin:0}
 .preview .table-scroll:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
 .preview code,.preview pre{font-family:var(--mono);font-size:12.5px}
-.pm .preview button.link{display:inline;height:auto;padding:0;font:inherit;color:var(--hot);text-decoration:underline;white-space:normal;text-align:left;border-radius:2px}
+.pm button.link{display:inline;height:auto;padding:0;font:inherit;color:var(--hot);text-decoration:underline;white-space:normal;text-align:left;border-radius:2px}
 .preview .confirm{position:sticky;top:0;background:var(--surface);border:1px solid var(--hot);border-radius:12px;padding:14px;margin-bottom:16px;display:flex;flex-direction:column;gap:12px}
 .preview .confirm code{overflow-wrap:anywhere}
 .preview .confirm div{display:flex;justify-content:flex-end;gap:8px}
