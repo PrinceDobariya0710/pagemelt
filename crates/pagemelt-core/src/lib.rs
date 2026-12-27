@@ -10,3 +10,5 @@ pub mod convert;
 pub mod document;
 pub mod engine;
 pub mod limits;
+pub mod supervisor;
+pub mod worker;

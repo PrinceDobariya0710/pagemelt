@@ -1,0 +1,621 @@
+//! Runs documents through a worker child process, one document at a time.
+//!
+//! A bad file can hang, crash or bloat the worker; the supervisor then kills the
+//! whole process tree, marks the page failed, keeps every finished page and
+//! carries on with a fresh worker. Nothing here panics on worker misbehaviour.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use process_wrap::std::{ChildWrapper, CommandWrap};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use crate::document::{Document, DocumentId, JobState, Page, PageNumber};
+use crate::limits;
+use crate::worker::{Event, Request};
+
+/// How often the worker's memory use is read.
+const POLL: Duration = Duration::from_millis(500);
+/// Worker deaths in a row (no page finished between) before the document gives up.
+const MAX_CONSECUTIVE_DEATHS: u32 = 3;
+/// Events buffered between the worker's stdout reader and the supervisor.
+const EVENT_BUFFER: usize = 16;
+/// Extra time for a new worker's first event: starting a process and opening a
+/// document is not a hung page (a first run can be slow while the OS scans the binary).
+const STARTUP_GRACE: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone)]
+pub struct LibraryConfig {
+    pub worker_exe: PathBuf,
+    pub models: PathBuf,
+    /// No event for this long and the worker is killed.
+    pub page_timeout: Duration,
+    /// Worker resident memory above this and the worker is killed.
+    pub max_worker_bytes: u64,
+    /// Documents per worker before it is replaced.
+    pub worker_documents: u32,
+    /// Extra environment for the worker process.
+    pub worker_env: Vec<(String, String)>,
+}
+
+impl LibraryConfig {
+    pub fn new(worker_exe: PathBuf, models: PathBuf) -> Self {
+        Self {
+            worker_exe,
+            models,
+            page_timeout: Duration::from_secs(limits::PAGE_TIMEOUT_SECS),
+            max_worker_bytes: 1_500_000_000,
+            worker_documents: limits::WORKER_DOCUMENTS,
+            worker_env: vec![],
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    #[error("the queue is full ({} documents)", limits::MAX_QUEUE)]
+    QueueFull,
+    #[error("no such document")]
+    UnknownDocument(DocumentId),
+    #[error("page {0} has not failed, so there is nothing to retry")]
+    NothingToRetry(u32),
+}
+
+/// Progress, delivered to the callback given to [`Library::new`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum LibraryEvent {
+    State {
+        id: DocumentId,
+        state: JobState,
+    },
+    /// A page was finished; it is already part of [`Library::document`].
+    Page {
+        id: DocumentId,
+        page: Page,
+    },
+}
+
+type Callback = Arc<dyn Fn(LibraryEvent) + Send + Sync>;
+
+enum Job {
+    Whole(DocumentId),
+    Retry(DocumentId, u32),
+}
+
+struct DocState {
+    path: PathBuf,
+    pages: BTreeMap<PageNumber, Page>,
+    failed: BTreeMap<u32, String>,
+    state: JobState,
+    total: u32,
+}
+
+#[derive(Default)]
+struct Inner {
+    next_id: u64,
+    queue: VecDeque<Job>,
+    docs: BTreeMap<DocumentId, DocState>,
+    paused: bool,
+    shutdown: bool,
+    running: Option<DocumentId>,
+    cancel_running: bool,
+}
+
+struct Shared {
+    inner: Mutex<Inner>,
+    wake: Condvar,
+    callback: Callback,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_state(&self, id: DocumentId, state: JobState) {
+        if let Some(doc) = self.lock().docs.get_mut(&id) {
+            doc.state = state.clone();
+        }
+        (self.callback)(LibraryEvent::State { id, state });
+    }
+}
+
+/// A queue of documents converted by one worker process at a time. Dropping it
+/// stops the worker and its children.
+#[derive(Debug)]
+pub struct Library {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Shared")
+    }
+}
+
+impl Library {
+    /// Starts the supervisor thread. `on_event` runs on library threads and must
+    /// not block for long; the worker waits on nothing it does.
+    pub fn new(
+        config: LibraryConfig,
+        on_event: impl Fn(LibraryEvent) + Send + Sync + 'static,
+    ) -> Self {
+        let shared = Arc::new(Shared {
+            inner: Mutex::new(Inner::default()),
+            wake: Condvar::new(),
+            callback: Arc::new(on_event),
+        });
+        let mut runner = Runner {
+            shared: Arc::clone(&shared),
+            config,
+            worker: None,
+            documents_done: 0,
+        };
+        let thread = std::thread::spawn(move || runner.run());
+        Self {
+            shared,
+            thread: Some(thread),
+        }
+    }
+
+    /// Queues a document.
+    ///
+    /// # Errors
+    /// [`LibraryError::QueueFull`] at `limits::MAX_QUEUE` waiting documents.
+    pub fn add(&self, path: impl Into<PathBuf>) -> Result<DocumentId, LibraryError> {
+        let mut inner = self.shared.lock();
+        if inner.queue.len() >= limits::MAX_QUEUE {
+            return Err(LibraryError::QueueFull);
+        }
+        let id = DocumentId(inner.next_id);
+        inner.next_id += 1;
+        inner.docs.insert(
+            id,
+            DocState {
+                path: path.into(),
+                pages: BTreeMap::new(),
+                failed: BTreeMap::new(),
+                state: JobState::Waiting,
+                total: 0,
+            },
+        );
+        inner.queue.push_back(Job::Whole(id));
+        drop(inner);
+        self.shared.wake.notify_all();
+        (self.shared.callback)(LibraryEvent::State {
+            id,
+            state: JobState::Waiting,
+        });
+        Ok(id)
+    }
+
+    /// Stops a waiting or running document; it ends `Failed` with reason "cancelled"
+    /// and keeps the pages it finished.
+    ///
+    /// # Errors
+    /// [`LibraryError::UnknownDocument`].
+    pub fn cancel(&self, id: DocumentId) -> Result<(), LibraryError> {
+        let mut inner = self.shared.lock();
+        if !inner.docs.contains_key(&id) {
+            return Err(LibraryError::UnknownDocument(id));
+        }
+        if inner.running == Some(id) {
+            inner.cancel_running = true;
+            return Ok(());
+        }
+        let before = inner.queue.len();
+        inner.queue.retain(|job| job_id(job) != id);
+        let was_queued = inner.queue.len() != before;
+        drop(inner);
+        if was_queued {
+            self.shared.set_state(id, cancelled());
+        }
+        Ok(())
+    }
+
+    /// Stops starting new documents; the one running finishes.
+    pub fn pause(&self) {
+        self.shared.lock().paused = true;
+    }
+
+    pub fn resume(&self) {
+        self.shared.lock().paused = false;
+        self.shared.wake.notify_all();
+    }
+
+    /// Converts one failed page again.
+    ///
+    /// # Errors
+    /// [`LibraryError::UnknownDocument`], [`LibraryError::NothingToRetry`] when
+    /// the page did not fail, [`LibraryError::QueueFull`].
+    pub fn retry_page(&self, id: DocumentId, page: u32) -> Result<(), LibraryError> {
+        let mut inner = self.shared.lock();
+        let doc = inner
+            .docs
+            .get(&id)
+            .ok_or(LibraryError::UnknownDocument(id))?;
+        if !doc.failed.contains_key(&page) {
+            return Err(LibraryError::NothingToRetry(page));
+        }
+        if inner.queue.len() >= limits::MAX_QUEUE {
+            return Err(LibraryError::QueueFull);
+        }
+        inner.queue.push_back(Job::Retry(id, page));
+        drop(inner);
+        self.shared.wake.notify_all();
+        Ok(())
+    }
+
+    pub fn state(&self, id: DocumentId) -> Option<JobState> {
+        self.shared.lock().docs.get(&id).map(|d| d.state.clone())
+    }
+
+    /// The pages finished so far, in page order.
+    pub fn document(&self, id: DocumentId) -> Option<Document> {
+        let inner = self.shared.lock();
+        let doc = inner.docs.get(&id)?;
+        Some(Document {
+            id,
+            path: doc.path.clone(),
+            pages: doc.pages.values().cloned().collect(),
+        })
+    }
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.shared.lock().shutdown = true;
+        self.shared.wake.notify_all();
+        if let Some(thread) = self.thread.take() {
+            // The thread notices shutdown within one poll and kills the worker.
+            let _ = thread.join();
+        }
+    }
+}
+
+fn job_id(job: &Job) -> DocumentId {
+    match job {
+        Job::Whole(id) | Job::Retry(id, _) => *id,
+    }
+}
+
+fn cancelled() -> JobState {
+    JobState::Failed {
+        page: None,
+        reason: "cancelled".into(),
+    }
+}
+
+/// A running worker process and the stream of what it prints.
+struct Worker {
+    child: Box<dyn ChildWrapper>,
+    events: Receiver<Result<Event, String>>,
+    pid: Pid,
+    /// No event seen yet: the worker may still be starting up.
+    fresh: bool,
+}
+
+impl Worker {
+    fn spawn(config: &LibraryConfig) -> std::io::Result<Self> {
+        let mut command = Command::new(&config.worker_exe);
+        command
+            .envs(config.worker_env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        let mut wrap = CommandWrap::from(command);
+        // Own process group (Unix) or Job Object (Windows), so kill takes the whole tree.
+        #[cfg(unix)]
+        wrap.wrap(process_wrap::std::ProcessGroup::leader());
+        #[cfg(windows)]
+        wrap.wrap(process_wrap::std::JobObject);
+        let mut child = wrap.spawn()?;
+        let pid = Pid::from_u32(child.id());
+        let stdout = child
+            .stdout()
+            .take()
+            .ok_or_else(|| std::io::Error::other("worker stdout missing"))?;
+        let (tx, events) = mpsc::sync_channel(EVENT_BUFFER);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let item = match line {
+                    Ok(line) => serde_json::from_str(&line)
+                        .map_err(|e| format!("worker printed garbage: {e}")),
+                    Err(e) => Err(format!("worker output unreadable: {e}")),
+                };
+                if tx.send(item).is_err() {
+                    return;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            events,
+            pid,
+            fresh: true,
+        })
+    }
+
+    fn send(&mut self, request: &Request) -> std::io::Result<()> {
+        let stdin = self
+            .child
+            .stdin()
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("worker stdin closed"))?;
+        let mut line = serde_json::to_string(request).map_err(std::io::Error::other)?;
+        line.push('\n');
+        stdin.write_all(line.as_bytes())?;
+        stdin.flush()
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        // Kill the whole tree, then reap so no zombie or orphan stays behind.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How one request to a worker ended.
+enum Outcome {
+    Finished,
+    /// The document cannot be opened or the worker is unusable.
+    Fatal(String),
+    Cancelled,
+    /// The worker misbehaved while converting `cursor`; the page is lost.
+    Died(String),
+}
+
+struct Runner {
+    shared: Arc<Shared>,
+    config: LibraryConfig,
+    worker: Option<Worker>,
+    documents_done: u32,
+}
+
+impl Runner {
+    fn run(&mut self) {
+        loop {
+            let job = {
+                let mut inner = self.shared.lock();
+                loop {
+                    if inner.shutdown {
+                        return;
+                    }
+                    if !inner.paused && !inner.queue.is_empty() {
+                        break;
+                    }
+                    inner = self
+                        .shared
+                        .wake
+                        .wait(inner)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                let Some(job) = inner.queue.pop_front() else {
+                    continue;
+                };
+                inner.running = Some(job_id(&job));
+                inner.cancel_running = false;
+                job
+            };
+            match job {
+                Job::Whole(id) => self.convert(id, 1, None),
+                Job::Retry(id, page) => self.convert(id, page, Some(page)),
+            }
+            self.shared.lock().running = None;
+            self.documents_done += 1;
+        }
+    }
+
+    fn worker(&mut self) -> std::io::Result<&mut Worker> {
+        if self.documents_done >= self.config.worker_documents {
+            self.worker = None;
+            self.documents_done = 0;
+        }
+        if self.worker.is_none() {
+            self.worker = Some(Worker::spawn(&self.config)?);
+        }
+        self.worker
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("worker missing"))
+    }
+
+    /// Converts pages `first..=last` of a document, replacing the worker whenever it dies.
+    fn convert(&mut self, id: DocumentId, first: u32, last: Option<u32>) {
+        let (path, mut total) = {
+            let inner = self.shared.lock();
+            let Some(doc) = inner.docs.get(&id) else {
+                return;
+            };
+            (doc.path.clone(), doc.total)
+        };
+        if last.is_some() {
+            self.shared.set_state(id, converting(&self.shared, id));
+        }
+        let mut cursor = first;
+        let mut deaths = 0;
+        let mut dead_end = None;
+        while total == 0 || cursor <= total {
+            if last.is_some_and(|l| cursor > l) {
+                break;
+            }
+            match self.drive(id, &path, &mut cursor, &mut total, last, &mut deaths) {
+                Outcome::Finished => break,
+                Outcome::Cancelled => {
+                    self.worker = None;
+                    self.shared.set_state(id, cancelled());
+                    return;
+                }
+                Outcome::Fatal(reason) => {
+                    self.worker = None;
+                    dead_end = Some((None, reason));
+                    break;
+                }
+                Outcome::Died(reason) => {
+                    self.worker = None;
+                    deaths += 1;
+                    if total == 0 {
+                        dead_end = Some((None, reason));
+                        break;
+                    }
+                    self.fail_page(id, cursor, reason.clone());
+                    cursor += 1;
+                    if deaths >= MAX_CONSECUTIVE_DEATHS {
+                        dead_end = Some((Some(cursor - 1), reason));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((page, reason)) = dead_end {
+            self.shared.set_state(id, JobState::Failed { page, reason });
+        } else {
+            self.shared.set_state(id, final_state(&self.shared, id));
+        }
+    }
+
+    fn fail_page(&self, id: DocumentId, page: u32, reason: String) {
+        if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+            doc.failed.insert(page, reason);
+        }
+    }
+
+    /// Sends one request and follows the worker until it finishes or misbehaves.
+    fn drive(
+        &mut self,
+        id: DocumentId,
+        path: &Path,
+        cursor: &mut u32,
+        total: &mut u32,
+        last: Option<u32>,
+        deaths: &mut u32,
+    ) -> Outcome {
+        let request = Request::Convert {
+            path: path.to_owned(),
+            models: self.config.models.clone(),
+            first_page: *cursor,
+            last_page: last,
+        };
+        let (timeout, cap) = (self.config.page_timeout, self.config.max_worker_bytes);
+        let worker = match self.worker() {
+            Ok(w) => w,
+            Err(e) => return Outcome::Fatal(format!("could not start the worker: {e}")),
+        };
+        if let Err(e) = worker.send(&request) {
+            return Outcome::Died(format!("worker not accepting work: {e}"));
+        }
+        let mut memory = System::new().ok();
+        let fresh = self
+            .worker
+            .as_mut()
+            .is_some_and(|w| std::mem::take(&mut w.fresh));
+        let grace = if fresh { STARTUP_GRACE } else { Duration::ZERO };
+        let mut deadline = Instant::now() + timeout + grace;
+        loop {
+            {
+                let inner = self.shared.lock();
+                if inner.shutdown || inner.cancel_running {
+                    return Outcome::Cancelled;
+                }
+            }
+            let wait = deadline.saturating_duration_since(Instant::now()).min(POLL);
+            let Some(worker) = self.worker.as_mut() else {
+                return Outcome::Fatal("worker missing".into());
+            };
+            match worker.events.recv_timeout(wait) {
+                Ok(Ok(event)) => {
+                    deadline = Instant::now() + timeout;
+                    match event {
+                        Event::Opened { pages } => {
+                            *total = pages;
+                            if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+                                doc.total = pages;
+                            }
+                            self.shared.set_state(id, converting(&self.shared, id));
+                        }
+                        Event::Page { page } => {
+                            *cursor = page.number.get() + 1;
+                            *deaths = 0;
+                            self.keep_page(id, page);
+                        }
+                        Event::PageFailed { page, reason } => {
+                            *cursor = page + 1;
+                            self.fail_page(id, page, reason);
+                        }
+                        Event::Finished => return Outcome::Finished,
+                        Event::Fatal { reason } => return Outcome::Fatal(reason),
+                    }
+                }
+                Ok(Err(garbage)) => return Outcome::Died(garbage),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Outcome::Died("worker exited unexpectedly".into());
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if Instant::now() >= deadline {
+                        return Outcome::Died(format!("page took longer than {timeout:?}"));
+                    }
+                    if resident_bytes(&mut memory, worker.pid) > cap {
+                        return Outcome::Died("worker used too much memory".into());
+                    }
+                }
+            }
+        }
+    }
+
+    fn keep_page(&self, id: DocumentId, page: Page) {
+        if let Some(doc) = self.shared.lock().docs.get_mut(&id) {
+            doc.failed.remove(&page.number.get());
+            doc.pages.insert(page.number, page.clone());
+        }
+        (self.shared.callback)(LibraryEvent::Page { id, page });
+    }
+}
+
+fn converting(shared: &Shared, id: DocumentId) -> JobState {
+    let inner = shared.lock();
+    inner
+        .docs
+        .get(&id)
+        .map_or(JobState::Converting { done: 0, total: 0 }, |d| {
+            JobState::Converting {
+                done: d.pages.len() as u32,
+                total: d.total,
+            }
+        })
+}
+
+/// Failed if any page failed (the first one is named); otherwise Check or Ready.
+fn final_state(shared: &Shared, id: DocumentId) -> JobState {
+    let inner = shared.lock();
+    let Some(doc) = inner.docs.get(&id) else {
+        return cancelled();
+    };
+    if let Some((page, reason)) = doc.failed.iter().next() {
+        return JobState::Failed {
+            page: Some(*page),
+            reason: reason.clone(),
+        };
+    }
+    JobState::finished(doc.pages.values().map(|p| p.checks.len()).sum())
+}
+
+/// 0 when the system cannot be read: the cap is then not enforced, never a false kill.
+fn resident_bytes(system: &mut Option<System>, pid: Pid) -> u64 {
+    let Some(system) = system else {
+        return 0;
+    };
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    system.process(pid).map_or(0, |p| p.memory())
+}

@@ -1,9 +1,153 @@
-//! Pagemelt worker: runs parsing in its own process, so a damaged PDF
-//! cannot crash the app. Built in phase 2.
+//! Pagemelt worker: converts one document per request in its own process, so a
+//! damaged PDF cannot crash the app. Protocol: `pagemelt_core::worker`.
+//! stdout carries events only; logs go to stderr.
 
 #![forbid(unsafe_code)]
 
-fn main() -> std::process::ExitCode {
-    eprintln!("pagemelt-worker: not built yet (phase 2)");
-    std::process::ExitCode::FAILURE
+mod fake;
+
+use std::cell::RefCell;
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use pagemelt_core::convert::convert_page;
+use pagemelt_core::document::PageNumber;
+use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
+use pagemelt_core::limits;
+use pagemelt_core::worker::{Event, Request};
+
+type Loader = fn(&Path) -> Result<Box<dyn OcrEngine>, EngineError>;
+
+/// Loads the OCR models on the first page that needs them, then keeps them for
+/// the life of the process. A text-layer-only document never loads models.
+struct LazyOcr<'a> {
+    models: &'a Path,
+    load: Loader,
+    engine: RefCell<Option<Box<dyn OcrEngine>>>,
+}
+
+impl OcrEngine for LazyOcr<'_> {
+    fn name(&self) -> &str {
+        "pagemelt"
+    }
+
+    fn read(&self, page: &PageImage) -> Result<Vec<pagemelt_core::document::Block>, EngineError> {
+        let mut engine = self.engine.borrow_mut();
+        if engine.is_none() {
+            *engine = Some((self.load)(self.models)?);
+        }
+        match engine.as_ref() {
+            Some(engine) => engine.read(page),
+            None => Err(EngineError::Ocr("OCR engine missing".into())),
+        }
+    }
+}
+
+fn emit(event: &Event) -> anyhow::Result<()> {
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, event)?;
+    out.write_all(b"\n")?;
+    out.flush()?;
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("pagemelt-worker: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<()> {
+    let fake = fake::Mode::from_env();
+    fake::log_start();
+    let mut ocr_slot: Option<(std::path::PathBuf, Box<dyn OcrEngine>)> = None;
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        match serde_json::from_str::<Request>(&line) {
+            Ok(Request::Convert {
+                path,
+                models,
+                first_page,
+                last_page,
+            }) => convert(&path, &models, first_page, last_page, fake, &mut ocr_slot)?,
+            Err(e) => emit(&Event::Fatal {
+                reason: format!("bad request: {e}"),
+            })?,
+        }
+    }
+    Ok(())
+}
+
+fn convert(
+    path: &Path,
+    models: &Path,
+    first_page: u32,
+    last_page: Option<u32>,
+    fake: Option<fake::Mode>,
+    ocr_slot: &mut Option<(std::path::PathBuf, Box<dyn OcrEngine>)>,
+) -> anyhow::Result<()> {
+    let reader = if fake.is_some() {
+        Ok(fake::reader())
+    } else {
+        pagemelt_engines::open_pdf(path)
+    };
+    let reader = match reader {
+        Ok(r) => r,
+        Err(e) => {
+            return emit(&Event::Fatal {
+                reason: e.to_string(),
+            });
+        }
+    };
+    let count = reader.page_count();
+    emit(&Event::Opened {
+        pages: count.min(limits::MAX_PAGES),
+    })?;
+    // The engine is kept across requests: take it out of the slot, put it back after.
+    let load: Loader = if fake.is_some() {
+        fake::load_ocr
+    } else {
+        pagemelt_engines::load_ocr
+    };
+    let ocr = LazyOcr {
+        models,
+        load,
+        engine: RefCell::new(ocr_slot.take().map(|(_, e)| e)),
+    };
+    let last = last_page.unwrap_or(u32::MAX).min(count);
+    for number in first_page.max(1)..=last {
+        if number > limits::MAX_PAGES {
+            emit(&Event::PageFailed {
+                page: limits::MAX_PAGES + 1,
+                reason: format!(
+                    "more than {} pages; the rest are not converted",
+                    limits::MAX_PAGES
+                ),
+            })?;
+            break;
+        }
+        let Some(page) = PageNumber::new(number) else {
+            continue;
+        };
+        if let Some(mode) = fake {
+            fake::misbehave(mode, number);
+        }
+        match convert_page(reader.as_ref(), &ocr, page) {
+            Ok(page) => emit(&Event::Page { page })?,
+            Err(e) => emit(&Event::PageFailed {
+                page: number,
+                reason: e.to_string(),
+            })?,
+        }
+    }
+    *ocr_slot = ocr.engine.into_inner().map(|e| (models.to_owned(), e));
+    emit(&Event::Finished)
 }
