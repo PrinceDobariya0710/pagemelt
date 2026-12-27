@@ -203,3 +203,4 @@ body{margin:0}
 .pm button.brand:hover{background:var(--hover)}
 .empty-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
 .empty-actions button{height:40px;padding:0 20px}
+.page-mark{margin:8px 0;padding:0 12px 0 40px;font:13px/22px var(--mono);color:var(--faint);user-select:none;-webkit-user-select:none}

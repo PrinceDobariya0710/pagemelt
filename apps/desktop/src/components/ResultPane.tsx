@@ -86,7 +86,12 @@ export function ResultPane({ page, texts, total, view, onView, selected, reveal,
           {page.blocks.length === 0 ? (
             <p className="empty-note">No text on this page yet.</p>
           ) : (
-            <MarkdownEditor blocks={texts} selected={selected} reveal={reveal} onSelect={onSelect} onEdit={onEdit} handle={editor} />
+            <>
+              {/* Written by Copy and Export around every page; shown here, not editable. */}
+              <p className="page-mark" title="Added around each page in Copy and Export">*Page {page.number} of {total}*</p>
+              <MarkdownEditor blocks={texts} selected={selected} reveal={reveal} onSelect={onSelect} onEdit={onEdit} handle={editor} />
+              <p className="page-mark" title="Added around each page in Copy and Export">*End of page {page.number} of {total}*</p>
+            </>
           )}
         </>
       )}
