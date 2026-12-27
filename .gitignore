@@ -32,3 +32,6 @@ bench/private/
 # Frontend
 node_modules/
 dist/
+
+# Benchmark downloads (fetched by bench/fetch.sh, not committed)
+bench/data/
