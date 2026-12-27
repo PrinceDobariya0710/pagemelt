@@ -157,8 +157,12 @@ fn convert(
         engine: RefCell::new(ocr_slot.take().map(|(_, e)| e)),
     };
     // Chandra lives in the user's server, so there is nothing to load or keep.
-    let chandra = (options.engine == EngineChoice::Chandra)
-        .then(|| pagemelt_engines::connect_chandra(&options.chandra_endpoint));
+    let chandra = (options.engine == EngineChoice::Chandra).then(|| {
+        pagemelt_engines::connect_chandra(&options.chandra_endpoint).map_err(|e| match e {
+            EngineError::Ocr(reason) => reason,
+            other => other.to_string(),
+        })
+    });
     for number in (*pages.start()).max(1)..=(*pages.end()).min(count) {
         if number > limits::MAX_PAGES {
             emit(&Event::PageFailed {
@@ -183,7 +187,7 @@ fn convert(
             Some(Ok(chandra)) => {
                 convert_page(reader.as_ref(), chandra.as_ref(), page, options.engine)
             }
-            Some(Err(e)) => Err(EngineError::Ocr(e.to_string())),
+            Some(Err(reason)) => Err(EngineError::Ocr(reason.clone())),
         };
         match converted {
             Ok(page) => emit(&Event::Page { page })?,
