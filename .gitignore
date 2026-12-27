@@ -35,3 +35,6 @@ dist/
 
 # Benchmark downloads (fetched by bench/fetch.sh, not committed)
 bench/data/
+
+# Agent worktrees
+.claude/worktrees/

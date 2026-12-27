@@ -528,6 +528,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn huge_spans_from_model_output_do_not_exhaust_memory() {
+        // Table models sometimes emit absurd spans; the grid must stay bounded.
+        let html = r#"<table><tr><td rowspan="4000000000" colspan="4000000000">A</td><td>0.569</td></tr></table>"#;
+        let outcome = check(&Test::Table(table_test("0.569")), html);
+        assert!(outcome.passed, "{}", outcome.explanation);
+    }
+
     fn text_test(text: &str, max_diffs: usize) -> TextTest {
         TextTest {
             head: head(max_diffs),

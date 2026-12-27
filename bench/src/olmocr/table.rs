@@ -387,10 +387,15 @@ impl HtmlTables {
     }
 }
 
+/// Spans come from model output, so they are capped to keep the grid bounded.
+/// 1000 is the HTML standard's colspan limit (it allows rowspan up to 65534;
+/// we cap both so a grid is at most 1000 x 1000 slots).
+const MAX_SPAN: usize = 1000;
+
 fn span(raw: Option<&str>) -> usize {
-    raw.and_then(|s| s.trim().parse::<usize>().ok())
+    raw.and_then(|s| s.trim().parse::<u64>().ok())
         .filter(|&n| n > 0)
-        .unwrap_or(1)
+        .map_or(1, |n| n.min(MAX_SPAN as u64) as usize)
 }
 
 /// Value of `name="..."` (or unquoted) inside a tag body, case-insensitive.
