@@ -15,11 +15,22 @@ export const blockText = (block: Block, id: BlockId, edits: Edits): string => ed
 export const pageTexts = (page: Page, edits: Edits): string[] =>
   page.blocks.map((b, index) => blockText(b, { page: page.number, index }, edits));
 
-export const documentMarkdown = (doc: Doc, edits: Edits): string =>
-  doc.pages
-    .flatMap((p) => pageTexts(p, edits))
-    .filter((t) => t.trim() !== "")
-    .join("\n\n");
+/** The last converted page: the T of "Page N of T". */
+export const pageTotal = (doc: Doc): number => doc.pages.reduce((most, p) => Math.max(most, p.number), 0);
+
+/**
+ * One page between `*Page N of T*` and `*End of page N of T*`, so a model reading the
+ * whole document knows where each page starts and ends. Same format as core's
+ * `to_markdown`, which writes exports.
+ */
+export const pageMarkdown = (number: number, total: number, texts: readonly string[]): string =>
+  [`*Page ${number} of ${total}*`, ...texts.filter((t) => t.trim() !== "").map((t) => t.trimEnd()), `*End of page ${number} of ${total}*`].join("\n\n");
+
+export const documentMarkdown = (doc: Doc, edits: Edits): string => {
+  const total = pageTotal(doc);
+  const out = doc.pages.map((p) => pageMarkdown(p.number, total, pageTexts(p, edits))).join("\n\n---\n\n");
+  return out ? `${out}\n` : "";
+};
 
 /** Open checks in reading order. */
 export const openChecks = (doc: Doc): BlockId[] =>

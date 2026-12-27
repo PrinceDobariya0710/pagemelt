@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, type Ref } from "react";
+import { pageMarkdown } from "../lib/logic";
 import type { Page } from "../types";
 import { CheckCard } from "./CheckCard";
 import { MarkdownEditor, type EditorHandle } from "./MarkdownEditor";
@@ -13,6 +14,8 @@ interface Props {
   page: Page;
   /** Each block's Markdown with the user's edits applied. */
   texts: string[];
+  /** The T of "Page N of T" in the preview's header and footer. */
+  total: number;
   view: View;
   onView: (v: View) => void;
   selected: number | null;
@@ -25,8 +28,8 @@ interface Props {
   editor: Ref<EditorHandle>;
 }
 
-export function ResultPane({ page, texts, view, onView, selected, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
-  const preview = useMemo(() => texts.filter((t) => t.trim() !== "").join("\n\n"), [texts]);
+export function ResultPane({ page, texts, total, view, onView, selected, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
+  const preview = useMemo(() => pageMarkdown(page.number, total, texts), [page.number, total, texts]);
   const json = useMemo(
     () =>
       JSON.stringify(

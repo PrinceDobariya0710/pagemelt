@@ -179,22 +179,35 @@ impl JobState {
     }
 }
 
-/// The document as one Markdown string, with user fixes applied.
+/// The document as one Markdown string, with user fixes applied. Each page sits
+/// between `*Page N of T*` and `*End of page N of T*` lines, and pages are split by
+/// `---`, so a model reading the whole text knows where every page starts and
+/// ends. The desktop's `documentMarkdown` writes the same format.
 pub fn to_markdown(doc: &Document, fixes: &Fixes) -> String {
-    let mut parts = Vec::new();
-    for page in &doc.pages {
-        for (index, block) in page.blocks.iter().enumerate() {
-            let id = BlockId {
-                page: page.number,
-                index: index as u32,
-            };
-            let text = fixes.get(&id).unwrap_or(&block.markdown);
-            if !text.trim().is_empty() {
-                parts.push(text.trim_end().to_owned());
+    // shortcut: T is the last converted page, so it is one short when the PDF's last
+    // page failed; store the PDF's page count on `Document` if that matters.
+    let total = doc.pages.iter().map(|p| p.number.get()).max().unwrap_or(0);
+    let pages: Vec<String> = doc
+        .pages
+        .iter()
+        .map(|page| {
+            let n = page.number.get();
+            let mut parts = vec![format!("*Page {n} of {total}*")];
+            for (index, block) in page.blocks.iter().enumerate() {
+                let id = BlockId {
+                    page: page.number,
+                    index: index as u32,
+                };
+                let text = fixes.get(&id).unwrap_or(&block.markdown);
+                if !text.trim().is_empty() {
+                    parts.push(text.trim_end().to_owned());
+                }
             }
-        }
-    }
-    let mut out = parts.join("\n\n");
+            parts.push(format!("*End of page {n} of {total}*"));
+            parts.join("\n\n")
+        })
+        .collect();
+    let mut out = pages.join("\n\n---\n\n");
     if !out.is_empty() {
         out.push('\n');
     }
@@ -242,7 +255,11 @@ mod tests {
             index: 2,
         };
         fixes.insert(fixed, "13,500".into());
-        assert_eq!(to_markdown(&doc, &fixes), "# Title\n\n13,500\n\nEnd.\n");
+        assert_eq!(
+            to_markdown(&doc, &fixes),
+            "*Page 1 of 2*\n\n# Title\n\n13,500\n\n*End of page 1 of 2*\n\n---\n\n\
+             *Page 2 of 2*\n\nEnd.\n\n*End of page 2 of 2*\n"
+        );
     }
 
     #[test]

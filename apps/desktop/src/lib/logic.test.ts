@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, DocumentSummary } from "../types";
-import { applyEdit, blockAtOffset, cropRatio, estimateTokens, firstLine, joinBlocks, jumpTarget, nextTarget, pageCells, serialQueue, statusOf } from "./logic";
+import { applyEdit, blockAtOffset, blockKey, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, nextTarget, pageCells, serialQueue, statusOf } from "./logic";
 
 const block = (markdown: string) => ({ kind: { type: "paragraph" as const }, bbox: null, markdown, confidence: null, engine: "text_layer" as const });
 const doc = (checks: [number, number][]): Doc => ({
@@ -108,5 +108,15 @@ describe("page navigation", () => {
     release();
     await new Promise((r) => setTimeout(r));
     expect(ran).toEqual([1, 3]);
+  });
+});
+
+describe("documentMarkdown", () => {
+  it("marks where every page starts and ends, like core's export", () => {
+    const page = (number: number, md: string[]) => ({ number, width_pt: 612, height_pt: 792, source: "TextLayer", checks: [], blocks: md.map((markdown) => ({ kind: { kind: "Paragraph" }, bbox: null, markdown, confidence: null, engine: { kind: "TextLayer" } })) });
+    const doc = { id: 1, path: "a.pdf", pages: [page(1, ["# Title", "  ", "3,500"]), page(2, ["End.\n"])] } as unknown as Doc;
+    expect(documentMarkdown(doc, { [blockKey({ page: 1, index: 2 })]: "13,500" })).toBe(
+      "*Page 1 of 2*\n\n# Title\n\n13,500\n\n*End of page 1 of 2*\n\n---\n\n*Page 2 of 2*\n\nEnd.\n\n*End of page 2 of 2*\n",
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, engineLabel, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, pageTotal, engineLabel, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
@@ -249,6 +249,7 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
           <ResultPane
             page={page}
             texts={texts}
+            total={doc ? pageTotal(doc) : page.number}
             view={view}
             onView={setView}
             selected={selectedHere}
