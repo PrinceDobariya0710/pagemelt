@@ -31,12 +31,14 @@ export const commands = {
 	languages: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageInfo[]>("languages", undefined, options),
 	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
-	/** Downloads one optional Indra model set into the app cache after the user asks. */
+	indraStatus: (engine: EngineChoice, options?: InvokeOptions) => __TAURI_INVOKE<IndraStatus>("indra_status", { engine }, options),
+	/** Downloads an Indra model set after the user asks, emitting `indra-download`. */
 	downloadIndra: (engine: EngineChoice, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_indra", { engine }, options),
 };
 
 /** Events */
 export const events = {
+	indraDownload: makeEvent<IndraDownload, IndraDownload>("indra-download"),
 	jobProgress: makeEvent<JobProgress_Serialize, JobProgress_Deserialize>("job-progress"),
 };
 
@@ -217,6 +219,18 @@ export type ImageSize =
 "Page" | 
 /**  A small image for the thumbnail strip. */
 "Thumbnail";
+
+/**  How far an Indra model download has come. */
+export type IndraDownload = {
+	engine: EngineChoice,
+	percent: number,
+};
+
+/**  Whether an Indra model set is on this computer, and what downloading it takes. */
+export type IndraStatus = {
+	installed: boolean,
+	bytes: number,
+};
 
 /**  Emitted whenever a document changes state. At most 10 per second per document. */
 export type JobProgress = JobProgress_Serialize | JobProgress_Deserialize;

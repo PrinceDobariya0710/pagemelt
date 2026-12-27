@@ -4,15 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
-use pagemelt_core::indra;
 use pagemelt_core::language::LanguageInfo;
 use pagemelt_core::options::EngineChoice;
 use pagemelt_core::worker::ImageSize;
-use tauri::{AppHandle, Manager, State, Url};
+use tauri::{AppHandle, State, Url};
 use tauri_plugin_dialog::DialogExt;
+use tauri_specta::Event;
 
 use crate::backend::Backend;
-use crate::model::{AppError, DocumentSummary, ExportFormat, Settings};
+use crate::model::{AppError, DocumentSummary, ExportFormat, IndraDownload, IndraStatus, Settings};
 
 pub type Shared<'a> = State<'a, Arc<dyn Backend>>;
 
@@ -167,20 +167,25 @@ pub fn save_settings(backend: Shared<'_>, settings: Settings) -> Result<(), AppE
     backend.save_settings(settings)
 }
 
-/// Downloads one optional Indra model set into the app cache after the user asks.
 #[tauri::command]
-pub async fn download_indra(app: AppHandle, engine: EngineChoice) -> Result<(), AppError> {
-    let variant = engine
-        .indra()
-        .ok_or_else(|| AppError::Invalid("Choose an Indra engine first".into()))?;
-    let root = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| AppError::Io(e.to_string()))?
-        .join("indra-models");
+pub fn indra_status(backend: Shared<'_>, engine: EngineChoice) -> Result<IndraStatus, AppError> {
+    backend.indra_status(engine)
+}
+
+/// Downloads an Indra model set after the user asks, emitting `indra-download`.
+#[tauri::command]
+pub async fn download_indra(
+    app: AppHandle,
+    backend: Shared<'_>,
+    engine: EngineChoice,
+) -> Result<(), AppError> {
+    let backend = Arc::clone(&backend);
     tauri::async_runtime::spawn_blocking(move || {
-        indra::download(&variant.dir(&root), variant, &mut |_, _| {})
-            .map_err(|e| AppError::Io(e.to_string()))
+        backend.download_indra(engine, &mut |percent| {
+            if let Err(e) = (IndraDownload { engine, percent }).emit(&app) {
+                eprintln!("could not emit download progress: {e}");
+            }
+        })
     })
     .await
     .map_err(|e| AppError::Io(e.to_string()))?

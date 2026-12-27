@@ -16,7 +16,7 @@ use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 use crate::backend::Backend;
 use crate::library_backend::LibraryBackend;
-use crate::model::JobProgress;
+use crate::model::{IndraDownload, JobProgress};
 use crate::settings::SettingsStore;
 use crate::throttle::Throttle;
 
@@ -34,9 +34,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::languages,
             commands::settings,
             commands::save_settings,
+            commands::indra_status,
             commands::download_indra,
         ])
-        .events(collect_events![JobProgress])
+        .events(collect_events![JobProgress, IndraDownload])
         // Document ids are small counters; they stay far below 2^53.
         .dangerously_cast_bigints_to_number()
 }
@@ -65,6 +66,7 @@ pub fn run() {
             let backend: Arc<dyn Backend> = Arc::new(LibraryBackend::start(
                 library_backend::config(&paths.resource_dir()?)?,
                 paths.app_cache_dir()?,
+                paths.app_data_dir()?.join("indra-models"),
                 SettingsStore::load(&paths.app_config_dir()?, &paths.home_dir()?),
                 sink,
             ));

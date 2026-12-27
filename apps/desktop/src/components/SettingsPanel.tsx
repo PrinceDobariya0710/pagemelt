@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, chooseFolder } from "../lib/api";
+import { IndraModels } from "./IndraModels";
 import type { EngineChoice, LanguageInfo, Settings, Support, Theme } from "../types";
 
 const THEMES: Theme[] = ["System", "Light", "Dark"];
@@ -18,7 +19,6 @@ const ENGINES: [EngineChoice, string][] = [
 ];
 // Maker and licence are shown with every choice (docs/PLAN.md, "Engine picker").
 const CHANDRA_LICENSE = "https://github.com/datalab-to/chandra/blob/master/MODEL_LICENSE";
-const INDRA_LICENSE = "https://github.com/datalab-to/indra/blob/main/LICENSE";
 const LITEPARSE = "LiteParse by LlamaIndex, Apache-2.0";
 const PADDLE = "PP-OCRv6 and PP-StructureV3 by PaddlePaddle, Apache-2.0";
 const ENGINE_NOTES: Record<EngineChoice, string> = {
@@ -26,30 +26,18 @@ const ENGINE_NOTES: Record<EngineChoice, string> = {
   TextLayerOnly: `Never runs OCR; pages without readable text are flagged. ${LITEPARSE}.`,
   OcrEveryPage: `Reads every page from its image. ${PADDLE}.`,
   Chandra: "Chandra by Datalab. Code: Apache-2.0; model weights: modified OpenRAIL-M.",
-  Indra: "Indra OCR by Datalab. Model weights: modified OpenRAIL-M; downloads on request.",
-  IndraTiny: "Indra Tiny by Datalab. Apache-2.0; downloads on request.",
+  Indra: "Text layer when it is good, Indra OCR otherwise. Indra by Datalab. Code: Apache-2.0; model weights: modified OpenRAIL-M.",
+  IndraTiny: "Text layer when it is good, Indra Tiny otherwise; printed Latin script only. By Datalab. Code and weights: Apache-2.0.",
 };
 
 export function SettingsPanel({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
   const [languages, setLanguages] = useState<LanguageInfo[]>([]);
-  const [downloadingIndra, setDownloadingIndra] = useState(false);
-  const [indraReady, setIndraReady] = useState(false);
   useEffect(() => {
     void api.languages().then(setLanguages);
   }, []);
   const pickFolder = async () => {
     const folder = await chooseFolder();
     if (typeof folder === "string") onChange({ ...settings, save_folder: folder });
-  };
-  const downloadIndra = async () => {
-    setDownloadingIndra(true);
-    setIndraReady(false);
-    try {
-      await api.downloadIndra(settings.engine);
-      setIndraReady(true);
-    } finally {
-      setDownloadingIndra(false);
-    }
   };
   return (
     <div className="settings" role="dialog" aria-label="Settings">
@@ -97,17 +85,7 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
             <input id="chandra-endpoint" type="url" spellCheck={false} value={settings.chandra_endpoint} onChange={(e) => onChange({ ...settings, chandra_endpoint: e.target.value })} />
           </>
         )}
-        {(settings.engine === "Indra" || settings.engine === "IndraTiny") && (
-          <>
-            <p className="note">
-              Optional models are stored on this computer and downloaded only when you ask.{" "}
-              <button type="button" className="link" title={INDRA_LICENSE} onClick={() => void api.openLink(INDRA_LICENSE)}>Read the model licence</button>
-            </p>
-            <button type="button" className="outline" disabled={downloadingIndra} onClick={() => void downloadIndra()}>
-              {downloadingIndra ? "Downloading…" : indraReady ? "Models ready" : "Download models"}
-            </button>
-          </>
-        )}
+        {(settings.engine === "Indra" || settings.engine === "IndraTiny") && <IndraModels key={settings.engine} engine={settings.engine} />}
         <p className="note">Applies to files you add from now on.</p>
       </details>
     </div>

@@ -9,6 +9,9 @@ fn main() {
         "confirm_check",
         "export",
         "open_link",
+        "languages",
+        "indra_status",
+        "download_indra",
         "settings",
         "save_settings",
     ];

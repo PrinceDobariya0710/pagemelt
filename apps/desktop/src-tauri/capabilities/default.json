@@ -15,6 +15,9 @@
     "allow-confirm-check",
     "allow-export",
     "allow-open-link",
+    "allow-languages",
+    "allow-indra-status",
+    "allow-download-indra",
     "allow-settings",
     "allow-save-settings"
   ]

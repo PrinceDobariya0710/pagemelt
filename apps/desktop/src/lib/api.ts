@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { commands } from "../bindings";
-import type { AppError, BlockId, DocumentId, ExportFormat, ImageSize, PageNumber, Settings } from "../types";
+import type { AppError, BlockId, DocumentId, EngineChoice, ExportFormat, ImageSize, PageNumber, Settings } from "../types";
 
 /** A rejected command carries an `AppError`; anything else is a string or an Error. */
 export function errorMessage(e: unknown): string {
@@ -24,6 +24,8 @@ export const api = {
   export: (id: DocumentId, format: ExportFormat) => commands.export(id, format),
   openLink: (url: string) => commands.openLink(url),
   languages: () => commands.languages(),
+  indraStatus: (engine: EngineChoice) => commands.indraStatus(engine),
+  downloadIndra: (engine: EngineChoice) => commands.downloadIndra(engine),
   settings: () => commands.settings(),
   saveSettings: (s: Settings) => commands.saveSettings(s),
 };

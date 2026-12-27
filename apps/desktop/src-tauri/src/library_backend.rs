@@ -2,13 +2,16 @@
 //! which converts and renders in worker processes.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
+use pagemelt_core::indra::{self, Variant};
+use pagemelt_core::options::EngineChoice;
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
 use pagemelt_core::worker::ImageSize;
 
 use crate::backend::{Backend, ProgressSink};
-use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
+use crate::model::{AppError, DocumentSummary, IndraStatus, JobProgress, Settings};
 use crate::settings::SettingsStore;
 
 /// Where the worker, the OCR models and PDFium are.
@@ -54,6 +57,8 @@ pub struct LibraryBackend {
     library: Library,
     cache_dir: PathBuf,
     indra_models: PathBuf,
+    /// Two downloads at once would write the same files.
+    downloading: AtomicBool,
     settings: SettingsStore,
 }
 
@@ -61,6 +66,8 @@ impl LibraryBackend {
     pub fn start(
         config: LibraryConfig,
         cache_dir: PathBuf,
+        // Downloads go in the data folder: the system may empty the cache.
+        indra_models: PathBuf,
         settings: SettingsStore,
         sink: ProgressSink,
     ) -> Self {
@@ -73,11 +80,11 @@ impl LibraryBackend {
                 sink(JobProgress { id, state });
             }
         });
-        let indra_models = cache_dir.join("indra-models");
         Self {
             library,
             cache_dir,
             indra_models,
+            downloading: AtomicBool::new(false),
             settings,
         }
     }
@@ -119,6 +126,12 @@ impl From<LibraryError> for AppError {
     }
 }
 
+fn indra_variant(engine: EngineChoice) -> Result<Variant, AppError> {
+    engine
+        .indra()
+        .ok_or_else(|| AppError::Invalid("Choose an Indra engine first".into()))
+}
+
 impl Backend for LibraryBackend {
     fn documents(&self) -> Vec<DocumentSummary> {
         self.summary_list()
@@ -129,6 +142,11 @@ impl Backend for LibraryBackend {
             .settings
             .get()
             .convert_options(self.indra_models.clone());
+        if let Some(variant) = options.engine.indra()
+            && !indra::installed(&variant.dir(&self.indra_models), variant)
+        {
+            return Err(AppError::Invalid(indra::NOT_DOWNLOADED.into()));
+        }
         let added = self.library.add_all(paths, &options)?;
         let mut list = self.summary_list();
         list.retain(|d| added.contains(&d.id));
@@ -164,6 +182,38 @@ impl Backend for LibraryBackend {
         self.settings.save(settings)
     }
 
+    fn indra_status(&self, engine: EngineChoice) -> Result<IndraStatus, AppError> {
+        let variant = indra_variant(engine)?;
+        Ok(IndraStatus {
+            installed: indra::installed(&variant.dir(&self.indra_models), variant),
+            bytes: variant.bytes(),
+        })
+    }
+
+    fn download_indra(
+        &self,
+        engine: EngineChoice,
+        percent: &mut dyn FnMut(u8),
+    ) -> Result<(), AppError> {
+        let variant = indra_variant(engine)?;
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return Err(AppError::Invalid("A download is already running".into()));
+        }
+        let mut last = None;
+        let result = indra::download(
+            &variant.dir(&self.indra_models),
+            variant,
+            &mut |done, total| {
+                let now = (done * 100 / total.max(1)).min(100) as u8;
+                if last.replace(now) != Some(now) {
+                    percent(now);
+                }
+            },
+        );
+        self.downloading.store(false, Ordering::SeqCst);
+        result.map_err(|e| AppError::Io(e.to_string()))
+    }
+
     fn shutdown(&self) {
         self.library.shutdown();
         remove_page_images(&self.cache_dir);
@@ -182,6 +232,7 @@ mod tests {
         let backend = LibraryBackend::start(
             LibraryConfig::new("no-worker".into(), dir.clone()),
             dir.clone(),
+            dir.join("indra-models"),
             SettingsStore::load(&dir, &dir),
             Arc::new(|_| {}),
         );
@@ -192,5 +243,26 @@ mod tests {
             backend.document(DocumentId(99)),
             Err(AppError::NotFound)
         ));
+    }
+
+    #[test]
+    fn indra_needs_its_models_before_a_file_is_queued() {
+        let dir = std::env::temp_dir().join(format!("pagemelt-no-indra-{}", std::process::id()));
+        let backend = LibraryBackend::start(
+            LibraryConfig::new("no-worker".into(), dir.clone()),
+            dir.clone(),
+            dir.join("indra-models"),
+            SettingsStore::load(&dir, &dir),
+            Arc::new(|_| {}),
+        );
+        let status = backend.indra_status(EngineChoice::IndraTiny).unwrap();
+        assert!(!status.installed && status.bytes > 0);
+        assert!(backend.indra_status(EngineChoice::Auto).is_err());
+        let mut settings = backend.settings();
+        settings.engine = EngineChoice::IndraTiny;
+        backend.save_settings(settings).unwrap();
+        let refused = backend.add_files(vec!["a.pdf".into()]);
+        assert!(matches!(refused, Err(AppError::Invalid(m)) if m == indra::NOT_DOWNLOADED));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

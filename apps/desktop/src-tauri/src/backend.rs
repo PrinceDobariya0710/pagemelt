@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 
+use pagemelt_core::options::EngineChoice;
 use pagemelt_core::worker::ImageSize;
 
-use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
+use crate::model::{AppError, DocumentSummary, IndraStatus, JobProgress, Settings};
 
 /// Where a backend reports state changes. The shell throttles what reaches the UI.
 pub type ProgressSink = Arc<dyn Fn(JobProgress) + Send + Sync>;
@@ -42,6 +43,19 @@ pub trait Backend: Send + Sync {
 
     fn settings(&self) -> Settings;
     fn save_settings(&self, settings: Settings) -> Result<(), AppError>;
+
+    /// The Indra models `engine` needs.
+    ///
+    /// # Errors
+    /// When `engine` is not an Indra choice.
+    fn indra_status(&self, engine: EngineChoice) -> Result<IndraStatus, AppError>;
+
+    /// Downloads them, reporting whole percents. Blocks; call only when the user asked.
+    fn download_indra(
+        &self,
+        engine: EngineChoice,
+        percent: &mut dyn FnMut(u8),
+    ) -> Result<(), AppError>;
 
     /// Called as the app exits: no worker process or page image may stay behind.
     fn shutdown(&self);

@@ -27,6 +27,20 @@ pub struct JobProgress {
     pub state: JobState,
 }
 
+/// Whether an Indra model set is on this computer, and what downloading it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct IndraStatus {
+    pub installed: bool,
+    pub bytes: u64,
+}
+
+/// How far an Indra model download has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+pub struct IndraDownload {
+    pub engine: EngineChoice,
+    pub percent: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum ExportFormat {
     Markdown,
