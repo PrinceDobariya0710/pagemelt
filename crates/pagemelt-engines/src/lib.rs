@@ -3,29 +3,29 @@
 //!
 //! This is the only crate allowed `unsafe`, and every use needs a `// SAFETY:` comment.
 
+mod liteparse_reader;
+mod structure_ocr;
+mod text_blocks;
+
 use std::path::Path;
 
 use pagemelt_core::engine::{EngineError, OcrEngine, PdfReader};
 
-/// Opens a PDF for reading (text layer and rendering).
+/// Opens a PDF for reading (text layer and rendering). The text layer of the
+/// whole document is parsed once here.
 ///
 /// # Errors
 /// [`EngineError::Pdf`] when the file is missing, damaged or encrypted.
 pub fn open_pdf(path: &Path) -> Result<Box<dyn PdfReader>, EngineError> {
-    Err(EngineError::Pdf(format!(
-        "{}: PDF adapter not built yet",
-        path.display()
-    )))
+    Ok(Box::new(liteparse_reader::LiteParseReader::open(path)?))
 }
 
-/// Loads the default OCR engine (PP-OCRv6 with layout and table models) from `models`.
+/// Loads the default OCR engine (PP-OCRv6 with layout and table models) from `models`,
+/// a flat directory made by `scripts/fetch-models.sh`.
 /// Load it once per worker and reuse it for every page.
 ///
 /// # Errors
 /// [`EngineError::Ocr`] when a model file is missing or fails to load.
 pub fn load_ocr(models: &Path) -> Result<Box<dyn OcrEngine>, EngineError> {
-    Err(EngineError::Ocr(format!(
-        "{}: OCR adapter not built yet",
-        models.display()
-    )))
+    Ok(Box::new(structure_ocr::StructureOcr::load(models)?))
 }
