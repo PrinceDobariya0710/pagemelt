@@ -38,3 +38,6 @@ bench/data/
 
 # Agent worktrees
 .claude/worktrees/
+
+# Model files (scripts/fetch-models.sh)
+/models/
