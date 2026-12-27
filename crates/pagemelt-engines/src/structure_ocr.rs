@@ -10,7 +10,7 @@ use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
 use pagemelt_core::limits::MAX_TABLE_SPAN;
 
-use crate::escape::escape_text;
+use crate::escape::{escape_html, escape_markdown, escape_tags};
 
 const ENGINE_NAME: &str = "PP-OCRv6";
 
@@ -138,7 +138,7 @@ fn title_level(text: &str) -> u8 {
 
 fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Option<String> {
     let text = e.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-    let text = text.map(escape_text);
+    let text = text.map(escape_markdown);
     match kind {
         BlockKind::Table => {
             let html = result
@@ -154,7 +154,8 @@ fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Opt
                 .formulas
                 .iter()
                 .find(|f| f.bbox.iou(&e.bbox) > 0.5)
-                .map(|f| escape_text(&f.latex))
+                // `$` would end the math block early; `[` must stay unescaped LaTeX.
+                .map(|f| escape_tags(&f.latex.replace('$', "")))
                 .or(text)?;
             Some(format!("$${}$$", latex.trim_matches('$')))
         }
@@ -203,17 +204,11 @@ fn clean_table(html: &str) -> String {
         // Text up to the next `<`; a `<` that opens no tag is part of the text.
         let first = rest.chars().next().map_or(1, char::len_utf8);
         let end = rest[first..].find('<').map_or(rest.len(), |i| i + first);
-        let mut text = rest[..end].to_owned();
+        let text = &rest[..end];
         rest = &rest[end..];
-        // A `<` split from its tag name must be joined before escaping.
-        while !rest.is_empty() && split_tag(rest).is_none() {
-            let end = rest[1..].find('<').map_or(rest.len(), |i| i + 1);
-            text.push_str(&rest[..end]);
-            rest = &rest[end..];
-        }
         if !text.trim().is_empty() {
             // A blank line would end the HTML block, so newlines become spaces.
-            out.push_str(&escape_text(&decode(&text)).replace('\n', " "));
+            out.push_str(&escape_html(&decode(text)).replace('\n', " "));
         }
     }
     out
@@ -317,12 +312,21 @@ mod tests {
     }
 
     #[test]
+    fn dropped_tags_cannot_join_text_into_a_tag() {
+        let out = clean_table("<table><tr><td><<b>img src=x onerror=alert(1)></td></tr></table>");
+        assert_eq!(
+            out,
+            "<table><tr><td>&lt;img src=x onerror=alert(1)&gt;</td></tr></table>"
+        );
+    }
+
+    #[test]
     fn table_html_is_rebuilt_from_allowed_tags_and_escaped_text() {
         let html = r#"<html><body><table><tr><td onclick="x>y"><img src=x onerror=1>13,500</td><script>bad()</script><TD colspan="99999" rowspan=2>a &lt;b&gt; &amp; c < d</TD><th colspan="x&quot;">R&D
 </th></tr></table></body></html>"#;
         assert_eq!(
             clean_table(html),
-            r#"<table><tr><td>13,500</td><td colspan="1000" rowspan="2">a &lt;b> & c < d</td><th>R&D </th></tr></table>"#
+            r#"<table><tr><td>13,500</td><td colspan="1000" rowspan="2">a &lt;b&gt; &amp; c &lt; d</td><th>R&amp;D </th></tr></table>"#
         );
     }
 }

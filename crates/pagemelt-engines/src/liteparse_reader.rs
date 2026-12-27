@@ -47,6 +47,8 @@ fn config() -> LiteParseConfig {
         ocr_enabled: false,
         output_format: OutputFormat::Markdown,
         extract_blocks: true,
+        // Link targets come from the PDF and can be `javascript:`; text stays, links go.
+        extract_links: false,
         quiet: true,
         max_pages: MAX_PAGES as usize,
         ..LiteParseConfig::default()

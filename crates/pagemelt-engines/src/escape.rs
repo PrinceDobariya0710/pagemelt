@@ -1,9 +1,47 @@
-//! Keeps document text (text layer or OCR) from becoming live HTML in our Markdown.
+//! Keeps document text (text layer or OCR) from becoming live HTML, links or code
+//! fences in our Markdown. Each output context has its own escaper.
 
-/// Escapes `<` only where it could start a tag (`<a`, `</`, `<!`, `<?`) and `&` only
-/// where it starts an entity (`&name;`, `&#123;`, `&#x1F;`), so `a < b` and `R&D`
-/// stay readable.
-pub(crate) fn escape_text(text: &str) -> String {
+/// Text placed inside HTML (table cells): every `&`, `<` and `>` is escaped, so the
+/// result is safe whatever surrounds it.
+pub(crate) fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Text placed in Markdown: [`escape_tags`], plus `[`/`]` (no links or images from
+/// document text) and runs of three or more backticks or tildes (no code fences).
+pub(crate) fn escape_markdown(text: &str) -> String {
+    let text = escape_tags(text);
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let run = chars[i..].iter().take_while(|&&n| n == c).count();
+        match c {
+            '[' | ']' => out.push('\\'),
+            '`' | '~' if run >= 3 => {
+                for _ in 0..run {
+                    out.push('\\');
+                    out.push(c);
+                }
+                i += run;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+/// Escapes `<` only where it could start a tag or autolink (`<a`, `</`, `<!`, `<?`)
+/// and `&` only where it starts an entity (`&name;`, `&#123;`, `&#x1F;`), so `a < b`
+/// and `R&D` stay readable. Safe only on a whole string: text joined after it is
+/// escaped can complete a tag.
+pub(crate) fn escape_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (i, c) in text.char_indices() {
         let rest = &text[i + c.len_utf8()..];
@@ -38,13 +76,28 @@ fn starts_entity(rest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::escape_text;
+    use super::*;
 
     #[test]
     fn only_tag_and_entity_starts_are_escaped() {
         assert_eq!(
-            escape_text("a < b <3 R&D & x; </p> <!-- <?x &amp; &#12; &#x1F; &#; é<é"),
+            escape_tags("a < b <3 R&D & x; </p> <!-- <?x &amp; &#12; &#x1F; &#; é<é"),
             "a < b <3 R&D & x; &lt;/p> &lt;!-- &lt;?x &amp;amp; &amp;#12; &amp;#x1F; &#; é<é"
         );
+    }
+
+    #[test]
+    fn markdown_text_cannot_open_links_or_fences() {
+        assert_eq!(
+            escape_markdown(
+                "[x](javascript:alert(1)) ![i](http://a) ``` ~~~~ `a` ~b~ <javascript:x>"
+            ),
+            r"\[x\](javascript:alert(1)) !\[i\](http://a) \`\`\` \~\~\~\~ `a` ~b~ &lt;javascript:x>"
+        );
+    }
+
+    #[test]
+    fn html_text_is_fully_escaped() {
+        assert_eq!(escape_html("<<b>img &x"), "&lt;&lt;b&gt;img &amp;x");
     }
 }

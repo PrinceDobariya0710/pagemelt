@@ -12,7 +12,7 @@ use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
 use pagemelt_core::engine::TextLayer;
 use pagemelt_core::limits::MAX_TABLE_SPAN;
 
-use crate::escape::escape_text;
+use crate::escape::{escape_html, escape_markdown};
 
 /// The core text layer of one parsed page: blocks plus character counts for the router.
 pub(crate) fn page_text_layer(page: &ParsedPage) -> TextLayer {
@@ -27,7 +27,7 @@ pub(crate) fn page_text_layer(page: &ParsedPage) -> TextLayer {
     if blocks.is_empty() && !page.markdown.trim().is_empty() {
         blocks.push(text_block(
             BlockKind::Paragraph,
-            escape_text(&page.markdown),
+            escape_markdown(&page.markdown),
             None,
         ));
     }
@@ -52,7 +52,7 @@ fn text_block(kind: BlockKind, markdown: String, bbox: Option<BBox>) -> Block {
 fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
     // LiteParse's own `<u>`/`<sup>` tags are escaped too: in its output they cannot
     // be told apart from the same characters written in the document.
-    let text = escape_text(b.text.as_deref().unwrap_or("").trim());
+    let text = escape_markdown(b.text.as_deref().unwrap_or("").trim());
     let (kind, markdown) = match b.kind.as_str() {
         "heading" if !text.is_empty() => {
             let level = b.level.unwrap_or(1).clamp(1, 6);
@@ -65,7 +65,7 @@ fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
         "list_item" if !text.is_empty() => {
             let indent = "  ".repeat(b.level.unwrap_or(1).saturating_sub(1).into());
             let marker = match (b.ordered, b.marker.as_deref()) {
-                (Some(true), Some(m)) => escape_text(m),
+                (Some(true), Some(m)) => escape_markdown(m),
                 _ => "-".to_owned(),
             };
             (BlockKind::ListItem, format!("{indent}{marker} {text}"))
@@ -114,7 +114,9 @@ fn fraction(r: &Rect, page_w: f32, page_h: f32) -> Option<BBox> {
 }
 
 fn cell_text(c: &LayoutCell) -> String {
-    escape_text(&c.text).replace('|', "\\|").replace('\n', " ")
+    escape_markdown(&c.text)
+        .replace('|', "\\|")
+        .replace('\n', " ")
 }
 
 /// A pipe table for plain tables, HTML for merged cells or tables without a header row.
@@ -171,7 +173,7 @@ fn table_markdown(b: &LayoutBlock) -> Option<String> {
             }
             html.push_str(&format!(
                 ">{}</{tag}>",
-                escape_text(&c.text).replace('\n', " ")
+                escape_html(&c.text).replace('\n', " ")
             ));
         }
         html.push_str("</tr>");
@@ -241,6 +243,11 @@ mod tests {
         assert_eq!(
             block(&p, 612.0, 792.0).map(|b| b.markdown).as_deref(),
             Some("&lt;img src=x onerror=alert(1)> and a < b, R&D")
+        );
+        let p = lb(r#"{"kind":"paragraph","text":"```"}"#);
+        assert_eq!(
+            block(&p, 612.0, 792.0).map(|b| b.markdown).as_deref(),
+            Some(r"\`\`\`")
         );
         let t = lb(r#"{"kind":"table","header":[{"text":"<b>|"}],"rows":[]}"#);
         assert_eq!(
