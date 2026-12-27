@@ -113,3 +113,14 @@ Decided 27 Dec 2026:
 3. **Fonts:** bundle Geist and Geist Mono (SIL OFL) in the app.
 
 Still open: hours, 5–6 a day or a week (from `PLAN.md`).
+
+## 7. Phase 1 findings (27 Dec 2026)
+
+- **Test set:** a 60-PDF subset of [olmOCR-bench](https://huggingface.co/datasets/allenai/olmOCR-bench) (ODC-BY) and [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) (Apache 2.0), pinned to exact revisions in `bench/fetch.sh`. PDFs are downloaded, never committed, because they keep their original sources' terms. Their answer keys replace hand-written expected output.
+- **Scanned tables:** each table PDF is also rendered and lightly damaged (rotation, noise, blur, JPEG), so one answer key tests both the digital and the scanned path.
+- **Published model scores pick the models;** we only test our own pipeline, because the known failure (labels split from numbers) is in table assembly, not in reading text.
+- **LiteParse's table model is OCRia's.** `config.table_model` loads TableNet weights from the OCRia-nano package (restricted licence). Hard rule: never set it in Pagemelt.
+- **Why scanned tables broke:** LiteParse's `OcrEngine` hook returns only text lines, so structure is gone before LiteParse sees it. Decision under test: scanned pages skip LiteParse OCR; LiteParse renders the page, and oar-ocr's structure pipeline (layout, table cells, OCR stitched into cells) builds the tables. Digital pages keep LiteParse's Markdown.
+- **Model sizes:** the accurate table models are large (wired table structure 351 MB, cell detectors 123 MB each, layout 131 MB); the light set is under 50 MB. Phase 1 measures both for quality, memory and installer size.
+- **MDFlux comparison:** MDFlux (v0.3.1, MIT) is a Windows/Linux GUI with no CLI and no macOS build. It is built on MarkItDown and RapidOCR, so the benchmark runs those engines through `uv` as "MDFlux engines (approximation)". A hand check against the real app on Windows is optional.
+- **Build-time downloads:** `ort` (through `oar-ocr`'s `download-binaries`) and probably PDFium fetch native libraries at build time. Acceptable for the benchmark; phase 4 bundles pinned copies.
