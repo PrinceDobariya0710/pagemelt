@@ -34,6 +34,14 @@ export const PlusIcon = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10" /></svg>
 );
 
+export const FolderIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z" /></svg>
+);
+
+export const FileIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M3 1.5h5l3 3v8H3z M8 1.5v3h3" /></svg>
+);
+
 /** The melting page of the first-run screen. */
 export const MeltingPage = () => (
   <svg width="96" height="112" viewBox="0 0 96 112" fill="none" aria-hidden="true">

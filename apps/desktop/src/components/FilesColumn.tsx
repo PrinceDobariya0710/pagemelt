@@ -4,7 +4,7 @@ import { api, errorMessage } from "../lib/api";
 import { between, DEFAULT_FOLDER, folderAt, inFolder, listStep, toggled } from "../lib/library";
 import { pageCells, statusOf } from "../lib/logic";
 import type { DocumentId, DocumentSummary, Folder, FolderId } from "../types";
-import { ChevronIcon, PlusIcon, Status } from "./Icons";
+import { ChevronIcon, FileIcon, FolderIcon, PlusIcon, Status } from "./Icons";
 import { LibraryDialog, below, type Ask, type Target } from "./LibraryDialog";
 
 /** What the column needs from the app; the same whether or not a document is open. */
@@ -237,6 +237,7 @@ export function FilesColumn(props: Props) {
         <button type="button" className="outline" onClick={onAdd} aria-label="Add PDFs" aria-keyshortcuts="O" title="Add PDFs to Default (O)" style={{ minWidth: 32, padding: 0 }}><PlusIcon /></button>
       </div>
 
+      <p className="section-label" aria-hidden="true">Folders</p>
       <div className="folders" role="listbox" aria-label="Folders">
         {folders.map((f, at) =>
           editing?.kind === "folder" && editing.id === f.id ? (
@@ -262,7 +263,7 @@ export function FilesColumn(props: Props) {
                 if (f.id !== DEFAULT_FOLDER) setAsk({ step: "menu", target: folderTarget(f), at: { x: e.clientX, y: e.clientY } });
               }}
             >
-              <span className="clip">{f.name}</span>
+              <span className="name"><FolderIcon /><span className="clip">{f.name}</span></span>
               <span className="count">{countOf(f.id)}</span>
             </button>
           ),
@@ -275,7 +276,7 @@ export function FilesColumn(props: Props) {
       </div>
 
       <div className="list-actions files-title">
-        <span className="clip">{current?.name}</span>
+        <span className="clip"><span className="section-label">Files in</span> {current?.name}</span>
         <button type="button" aria-label="File actions" title="Move, copy, rename or delete the selected files" disabled={chosen.length === 0} onClick={(e) => setAsk({ step: "menu", target: { kind: "files", docs: chosen }, at: below(e.currentTarget) })}>⋯</button>
       </div>
       <div className="files-list" id="files-list" ref={scroller}>
@@ -325,7 +326,7 @@ export function FilesColumn(props: Props) {
                 }}
                 style={place}
               >
-                <span>{s.name}</span>
+                <span className="name"><FileIcon /><span className="clip">{s.name}</span></span>
                 <span className={`meta ${status.icon}`}><Status icon={status.icon} />{status.word}</span>
                 <span className="strip" aria-hidden="true">{pageCells(s).map((c, i) => <i key={i} className={c === "todo" ? "" : c} />)}</span>
               </button>

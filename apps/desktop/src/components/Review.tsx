@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, pageTotal, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, pageTotal, PDF_PAGE_TOKENS, shortCount, tokenSavings, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
@@ -251,6 +251,7 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   }, []);
 
   const total = doc ? estimateTokens(documentMarkdown(doc, edits)) : 0;
+  const savings = tokenSavings(total, doc ? doc.pages.length : 0);
 
   return (
     <>
@@ -315,7 +316,9 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
       </div>
       <footer className="foot">
         <span>Page {shown} of {pageCount}</span>
-        <span>About {total} tokens</span>
+        <span title={`Estimate: Markdown about ${total.toLocaleString()} tokens; the PDF given to a model about ${savings.pdf.toLocaleString()} (text plus ${PDF_PAGE_TOKENS.toLocaleString()} per page image)`}>
+          About {shortCount(total)} tokens · ≈{shortCount(savings.pdf)} as PDF · <strong className="saved">{savings.percent}% fewer</strong>
+        </span>
         <span>Engine: {engineLabel(summary.engine)}{page ? ` · this page: ${page.source === "ocr" ? "OCR" : "text layer"}` : ""}</span>
         <span style={{ flex: 1 }} />
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="dotok" />On this computer</span>

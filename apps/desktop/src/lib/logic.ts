@@ -8,6 +8,21 @@ export const sameBlock = (a: BlockId | null, b: BlockId | null): boolean =>
 /** "About N tokens": a rough estimate, four characters to a token. */
 export const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
 
+/**
+ * Tokens a model charges for one PDF page's image, on top of its text: Claude's PDF
+ * support quotes 1,500 to 3,000 per page. The low end, so savings are not overstated.
+ */
+export const PDF_PAGE_TOKENS = 1500;
+
+/** The same document as Markdown and, estimated, as a PDF given to a model. */
+export function tokenSavings(markdown: number, pages: number): { markdown: number; pdf: number; percent: number } {
+  const pdf = markdown + pages * PDF_PAGE_TOKENS;
+  return { markdown, pdf, percent: pdf > 0 ? Math.round((1 - markdown / pdf) * 100) : 0 };
+}
+
+/** 49974 as "50k", 820 as "820". */
+export const shortCount = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
 /** Markdown of a block with the user's unsaved edits applied. */
 export type Edits = Readonly<Record<string, string>>;
 export const blockText = (block: Block, id: BlockId, edits: Edits): string => edits[blockKey(id)] ?? block.markdown;

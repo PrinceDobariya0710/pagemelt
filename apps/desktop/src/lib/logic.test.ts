@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, DocumentSummary } from "../types";
-import { applyEdit, blockAtOffset, blockKey, checkPosition, conversionSummary, formatElapsed, openChecks, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, stepTarget, pageCells, serialQueue, statusOf } from "./logic";
+import { shortCount, tokenSavings, applyEdit, blockAtOffset, blockKey, checkPosition, conversionSummary, formatElapsed, openChecks, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, stepTarget, pageCells, serialQueue, statusOf } from "./logic";
 
 const block = (markdown: string) => ({ kind: { type: "paragraph" as const }, bbox: null, markdown, confidence: null, engine: "text_layer" as const });
 const doc = (checks: [number, number][]): Doc => ({
@@ -157,5 +157,14 @@ describe("conversion summary", () => {
 
   it("formats the time", () => {
     expect([null, 840, 42_400, 185_000].map(formatElapsed)).toEqual(["Not recorded", "0.8 s", "42 s", "3 min 05 s"]);
+  });
+});
+
+describe("tokenSavings", () => {
+  it("adds a page image per page to the PDF estimate", () => {
+    expect(tokenSavings(50_000, 56)).toEqual({ markdown: 50_000, pdf: 134_000, percent: 63 });
+    expect(tokenSavings(0, 0).percent).toBe(0);
+    expect(shortCount(49_974)).toBe("50k");
+    expect(shortCount(820)).toBe("820");
   });
 });
