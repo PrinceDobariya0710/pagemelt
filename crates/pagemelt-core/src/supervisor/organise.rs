@@ -276,6 +276,7 @@ impl DocState {
             run: 0,
             fixes: self.fixes.clone(),
             confirmed: self.confirmed.clone(),
+            dismissed: self.dismissed.clone(),
             elapsed_ms: self.elapsed_ms,
         }
     }

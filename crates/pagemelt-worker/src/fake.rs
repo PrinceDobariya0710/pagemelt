@@ -5,6 +5,7 @@
 //! page 2 and only there. `PAGEMELT_FAKE_LOG` (a file) gets one line per
 //! worker start with its pid; `PAGEMELT_FAKE_ONCE` (a file) limits the
 //! misbehaviour to the first time.
+//! The `rupee` mode puts a rupee sign stored as `C` in two blocks of every page.
 //! `PAGEMELT_FAKE_CHILD` gets the pid of a
 //! grandchild that `hang_with_child` leaves running.
 
@@ -103,16 +104,24 @@ impl PdfReader for FakeReader {
             "Fake page {} with enough real text to be trusted.",
             page.get()
         );
+        let block = |kind, markdown| Block {
+            kind,
+            bbox: None,
+            markdown,
+            confidence: None,
+            engine: Engine::TextLayer,
+        };
+        let mut blocks = vec![block(BlockKind::Paragraph, text.clone())];
+        if std::env::var("PAGEMELT_FAKE").is_ok_and(|mode| mode == "rupee") {
+            blocks[0].markdown = format!("{text} (C in crore)");
+            // Uneven rows too, so a second reason shares the block.
+            let table = "| Total | C 1,234 |\n|---|---|\n| Room | 3 | 9 |";
+            blocks.push(block(BlockKind::Table, table.into()));
+        }
         Ok(TextLayer {
             chars: text.chars().filter(|c| !c.is_whitespace()).count(),
             replacement_chars: 0,
-            blocks: vec![Block {
-                kind: BlockKind::Paragraph,
-                bbox: None,
-                markdown: text,
-                confidence: None,
-                engine: Engine::TextLayer,
-            }],
+            blocks,
         })
     }
     fn render(&self, _: PageNumber, dpi: f32) -> Result<PageImage, EngineError> {

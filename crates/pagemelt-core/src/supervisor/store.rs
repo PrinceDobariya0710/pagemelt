@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::{DocState, Folder, FolderId, Inner, Job, LibraryError, Shared};
-use crate::document::{BlockId, DocumentId, JobState, Page};
+use crate::document::{BlockId, CheckReason, DocumentId, JobState, Page};
 
 #[derive(Serialize, Deserialize)]
 struct Index {
@@ -43,6 +43,9 @@ struct Content {
     failed: BTreeMap<u32, String>,
     fixes: Vec<(BlockId, String)>,
     confirmed: BTreeSet<BlockId>,
+    /// Missing in files saved by earlier versions.
+    #[serde(default)]
+    dismissed: BTreeSet<(BlockId, CheckReason)>,
     /// Missing in files saved by earlier versions.
     #[serde(default)]
     elapsed_ms: Option<u64>,
@@ -86,6 +89,7 @@ impl Store {
             if let Some(content) = read::<Content>(&store.content(entry.id))? {
                 doc.fixes = content.fixes.into_iter().collect();
                 doc.confirmed = content.confirmed;
+                doc.dismissed = content.dismissed;
                 if !matches!(
                     content.state,
                     JobState::Waiting | JobState::Converting { .. }
@@ -149,6 +153,7 @@ impl Shared {
                 failed: doc.failed.clone(),
                 fixes: doc.fixes.iter().map(|(b, t)| (*b, t.clone())).collect(),
                 confirmed: doc.confirmed.clone(),
+                dismissed: doc.dismissed.clone(),
                 elapsed_ms: doc.elapsed_ms,
             })
         });
