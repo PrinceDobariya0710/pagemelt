@@ -5,7 +5,7 @@ import { DEFAULT_FOLDER, folderAt, inFolder, listStep } from "../lib/library";
 import { pageCells, statusOf } from "../lib/logic";
 import type { DocumentId, DocumentSummary, Folder, FolderId } from "../types";
 import { ChevronIcon, PlusIcon, Status } from "./Icons";
-import { LibraryDialog, type Ask, type Target } from "./LibraryDialog";
+import { LibraryDialog, below, type Ask, type Target } from "./LibraryDialog";
 
 /** What the column needs from the app; the same whether or not a document is open. */
 export interface LibraryProps {
@@ -113,7 +113,7 @@ export function FilesColumn(props: Props) {
     const fixed = target.kind === "folder" && target.folder.id === DEFAULT_FOLDER;
     if (e.key === "F2" && !fixed) startRename(target);
     else if ((e.key === "Delete" || e.key === "Backspace") && !fixed) setAsk({ step: "delete", target });
-    else if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && !fixed) setAsk({ step: "menu", target });
+    else if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && !fixed) setAsk({ step: "menu", target, at: below(e.currentTarget as Element) });
     else return false;
     return true;
   };
@@ -217,7 +217,7 @@ export function FilesColumn(props: Props) {
               onKeyDown={(e) => onFolderKey(e, at, f)}
               onContextMenu={(e) => {
                 e.preventDefault();
-                if (f.id !== DEFAULT_FOLDER) setAsk({ step: "menu", target: folderTarget(f) });
+                if (f.id !== DEFAULT_FOLDER) setAsk({ step: "menu", target: folderTarget(f), at: { x: e.clientX, y: e.clientY } });
               }}
             >
               <span className="clip">{f.name}</span>
@@ -229,12 +229,12 @@ export function FilesColumn(props: Props) {
       {editing?.kind === "folder" && editing.id === null && <NameInput label="Name of the new folder" value="" onDone={commit} />}
       <div className="list-actions">
         <button type="button" onClick={() => setEditing({ kind: "folder", id: null })}><PlusIcon />New folder</button>
-        <button type="button" aria-label="Folder actions" title="Rename or delete this folder" disabled={!current || current.id === DEFAULT_FOLDER} onClick={() => current && setAsk({ step: "menu", target: folderTarget(current) })}>⋯</button>
+        <button type="button" aria-label="Folder actions" title="Rename or delete this folder" disabled={!current || current.id === DEFAULT_FOLDER} onClick={(e) => current && setAsk({ step: "menu", target: folderTarget(current), at: below(e.currentTarget) })}>⋯</button>
       </div>
 
       <div className="list-actions files-title">
         <span className="clip">{current?.name}</span>
-        <button type="button" aria-label="File actions" title="Move, copy, rename or delete the open file" disabled={!selected} onClick={() => selected && setAsk({ step: "menu", target: fileTarget(selected) })}>⋯</button>
+        <button type="button" aria-label="File actions" title="Move, copy, rename or delete the open file" disabled={!selected} onClick={(e) => selected && setAsk({ step: "menu", target: fileTarget(selected), at: below(e.currentTarget) })}>⋯</button>
       </div>
       <div className="files-list" id="files-list" ref={scroller}>
         {files.length === 0 && <p className="none">No files here. Drop PDFs onto a folder, or drag a file to it.</p>}
@@ -269,7 +269,7 @@ export function FilesColumn(props: Props) {
                 onKeyDown={(e) => onFileKey(e, row.index, s)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setAsk({ step: "menu", target: fileTarget(s) });
+                  setAsk({ step: "menu", target: fileTarget(s), at: { x: e.clientX, y: e.clientY } });
                 }}
                 style={place}
               >

@@ -239,7 +239,7 @@ export function Review({ summary, library, settingsOpen, engine, onToggleSetting
             onJump={jump}
             thumbs={thumbs}
             onThumbs={setThumbs}
-            thumbnails={doc ? <Thumbnails documentId={id} pages={doc.pages} current={at} onPick={setPageNo} /> : null}
+            thumbnails={doc ? <Thumbnails key={id} documentId={id} pages={doc.pages} current={at} onPick={setPageNo} /> : null}
           />
         ) : (
           <Waiting name="Original page" summary={summary} className="page" />

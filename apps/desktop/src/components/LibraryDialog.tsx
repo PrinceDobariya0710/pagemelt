@@ -5,7 +5,18 @@ export type Target = { kind: "file"; doc: DocumentSummary } | { kind: "folder"; 
 export interface Ask {
   step: "menu" | "move" | "copy" | "delete";
   target: Target;
+  /** Where the menu opens: the pointer, or below the control that opened it. */
+  at?: { x: number; y: number };
 }
+
+/** The point below `el`, for a menu opened by a button or a key. */
+export const below = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.bottom + 4 };
+};
+
+const MENU_W = 220;
+const MENU_H = 200;
 
 interface Props {
   ask: Ask;
@@ -21,7 +32,12 @@ interface Props {
 /** The actions of one folder or document, and the questions they need answered. */
 export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTransfer, onDeleteFile, onDeleteFolder }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { step, target } = ask;
+  const { step, target, at } = ask;
+  const menu = step === "menu";
+  // Kept on screen; the menu is at most MENU_W x MENU_H.
+  const place = menu && at
+    ? { left: Math.max(8, Math.min(at.x, window.innerWidth - MENU_W - 8)), top: Math.max(8, Math.min(at.y, window.innerHeight - MENU_H - 8)) }
+    : undefined;
   const name = target.kind === "file" ? target.doc.name : target.folder.name;
 
   useEffect(() => dialog.current?.showModal(), []);
@@ -37,18 +53,29 @@ export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTrans
     act();
   };
   const cancel = button("Cancel", () => dialog.current?.close());
+  const item = (label: string, act: () => void, danger = false) => (
+    <button type="button" role="menuitem" className={`item${danger ? " danger" : ""}`} onClick={act}>{label}</button>
+  );
 
   return (
-    <dialog ref={dialog} className="ask" aria-labelledby="library-ask" onClose={onClose}>
-      {step === "menu" && (
+    <dialog
+      ref={dialog}
+      className={menu ? "ask menu" : "ask"}
+      style={place}
+      aria-labelledby="library-ask"
+      onClose={onClose}
+      // A click on the backdrop lands on the dialog itself.
+      onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+    >
+      {menu && (
         <>
-          <p id="library-ask" className="clip">{name}</p>
-          <div className="choices">
-            {target.kind === "file" && button("Move to…", () => onStep("move"))}
-            {target.kind === "file" && button("Copy to…", () => onStep("copy"))}
-            {button("Rename", run(() => onRename(target)))}
-            {button("Delete", () => onStep("delete"))}
-            {cancel}
+          <p id="library-ask" className="menu-title clip">{name}</p>
+          <div role="menu" aria-labelledby="library-ask">
+            {target.kind === "file" && item("Move to…", () => onStep("move"))}
+            {target.kind === "file" && item("Copy to…", () => onStep("copy"))}
+            {item("Rename", run(() => onRename(target)))}
+            <hr />
+            {item("Delete…", () => onStep("delete"), true)}
           </div>
         </>
       )}

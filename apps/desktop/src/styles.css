@@ -129,8 +129,15 @@ body{margin:0}
 .foot{display:flex;align-items:center;gap:24px;height:32px;padding:0 16px;border-top:1px solid var(--line);font:11.5px var(--mono);color:var(--muted);flex:none;white-space:nowrap;overflow:hidden}
 .dotok{width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .tabs{display:none}
-.ask{max-width:360px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px}
+.ask{width:min(400px,calc(100vw - 32px));color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px}
 .ask::backdrop{background:#0006}
+.ask.menu{position:fixed;margin:0;inset:auto;width:220px;padding:6px;border-radius:10px;box-shadow:0 8px 24px #0004}
+.ask.menu::backdrop{background:transparent}
+.ask.menu .menu-title{margin:0;padding:6px 10px 4px;font-size:12px;color:var(--muted)}
+.ask.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.pm .ask.menu button.item{display:flex;width:100%;justify-content:flex-start;font-weight:400;border-radius:6px;padding:0 10px}
+.pm .ask.menu button.item:focus-visible{background:var(--hover);outline:none}
+.pm .ask.menu button.item.danger{color:var(--hot)}
 .ask p{margin:0 0 16px}
 .ask form{display:flex;justify-content:flex-end;gap:8px}
 .settings{position:absolute;top:52px;right:16px;z-index:3;width:288px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px;display:flex;flex-direction:column;gap:12px}
