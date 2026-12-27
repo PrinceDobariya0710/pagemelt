@@ -10,7 +10,7 @@ use crate::backend::{Backend, ProgressSink};
 use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
 use crate::settings::SettingsStore;
 
-/// Where the worker and the OCR models are.
+/// Where the worker, the OCR models and PDFium are.
 ///
 /// The worker sits next to this program: cargo builds it into the same target
 /// folder (`cargo build -p pagemelt-worker`, which `tauri dev` runs first) and
@@ -18,9 +18,8 @@ use crate::settings::SettingsStore;
 /// debug builds and from the bundle's resources in release builds.
 /// `PAGEMELT_WORKER` and `PAGEMELT_MODELS` override both.
 ///
-/// shortcut: a release bundle needs `tauri.bundle.conf.json`, which is only
-/// wired for a local macOS or Linux build; signing, Windows and the model and
-/// library licences in the installer are phase 4 work.
+/// Release bundles are made by `scripts/bundle-macos.sh`, which also puts PDFium
+/// in the resources.
 ///
 /// # Errors
 /// When this program's own path cannot be read.
@@ -38,7 +37,15 @@ pub fn config(resource_dir: &Path) -> std::io::Result<LibraryConfig> {
             resource_dir.join("models")
         }
     });
-    Ok(LibraryConfig::new(worker, models))
+    let mut config = LibraryConfig::new(worker, models);
+    if !cfg!(debug_assertions) {
+        // Without this the worker looks for the copy in the build machine's cache.
+        config.worker_env.push((
+            "PDFIUM_LIB_PATH".into(),
+            resource_dir.to_string_lossy().into_owned(),
+        ));
+    }
+    Ok(config)
 }
 
 #[derive(Debug)]
@@ -60,9 +67,7 @@ impl LibraryBackend {
         let library = Library::new(config, move |event| {
             // Core reports a state after every page, so page events add nothing here.
             if let LibraryEvent::State { id, state } = event {
-                if cfg!(debug_assertions) {
-                    eprintln!("document {}: {state:?}", id.0);
-                }
+                eprintln!("document {}: {state:?}", id.0);
                 sink(JobProgress { id, state });
             }
         });

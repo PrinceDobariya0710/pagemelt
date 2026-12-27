@@ -1,0 +1,14 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/pagemelt-worker"],
+    "resources": {
+      "bundle-resources/models": "models",
+      "bundle-resources/licences": "licences",
+      "bundle-resources/libpdfium.dylib": "libpdfium.dylib"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.4"
+    }
+  }
+}
