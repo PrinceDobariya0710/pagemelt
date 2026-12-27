@@ -1,0 +1,20 @@
+fn main() {
+    // Every command needs an explicit permission, so a capability can name exactly what the UI may call.
+    const COMMANDS: &[&str] = &[
+        "documents",
+        "add_files",
+        "document",
+        "page_image",
+        "save_fix",
+        "confirm_check",
+        "export",
+        "open_link",
+        "settings",
+        "save_settings",
+    ];
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .unwrap_or_else(|e| panic!("tauri-build failed: {e:#}"));
+}

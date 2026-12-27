@@ -1,0 +1,190 @@
+//! Thin, typed commands. Behaviour lives behind [`Backend`].
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
+use tauri::{AppHandle, State, Url};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::backend::Backend;
+use crate::model::{AppError, DocumentSummary, ExportFormat, Settings};
+
+pub type Shared<'a> = State<'a, Arc<dyn Backend>>;
+
+/// Every document of this session. Not in the build plan's list; the UI needs it on start and reload.
+#[tauri::command]
+pub fn documents(backend: Shared<'_>) -> Vec<DocumentSummary> {
+    backend.documents()
+}
+
+#[tauri::command]
+pub fn add_files(
+    backend: Shared<'_>,
+    paths: Vec<String>,
+) -> Result<Vec<DocumentSummary>, AppError> {
+    backend.add_files(paths.into_iter().map(PathBuf::from).collect())
+}
+
+#[tauri::command]
+pub fn document(backend: Shared<'_>, id: DocumentId) -> Result<Document, AppError> {
+    backend.document(id)
+}
+
+/// A path to a PNG of the page; the UI loads it through the asset protocol.
+#[tauri::command]
+pub fn page_image(
+    backend: Shared<'_>,
+    id: DocumentId,
+    page: PageNumber,
+) -> Result<String, AppError> {
+    Ok(backend.page_image(id, page)?.display().to_string())
+}
+
+#[tauri::command]
+pub fn save_fix(
+    backend: Shared<'_>,
+    id: DocumentId,
+    block: BlockId,
+    markdown: String,
+) -> Result<(), AppError> {
+    backend.save_fix(id, block, markdown)
+}
+
+#[tauri::command]
+pub fn confirm_check(backend: Shared<'_>, id: DocumentId, block: BlockId) -> Result<(), AppError> {
+    backend.confirm_check(id, block)
+}
+
+/// Asks where to save, then writes there. The webview never supplies a write path.
+/// Returns the path written, or `None` when the user cancels.
+///
+/// Async so the blocking dialog stays off the main thread.
+#[tauri::command]
+pub async fn export(
+    app: AppHandle,
+    backend: Shared<'_>,
+    id: DocumentId,
+    format: ExportFormat,
+) -> Result<Option<String>, AppError> {
+    let name = backend
+        .documents()
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or(AppError::NotFound)?
+        .name;
+    let text = render(&backend.document(id)?, format)?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_directory(backend.settings().save_folder)
+        .set_file_name(default_file_name(&name, format))
+        .add_filter(format.label(), &[format.extension()])
+        .blocking_save_file();
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|e| AppError::Invalid(e.to_string()))?;
+    write_export(&path, format, &text)?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Opens a link from a document in the system browser. The UI asks the user first.
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), AppError> {
+    let url = web_url(&url)?;
+    open::that_detached(url.as_str())?;
+    Ok(())
+}
+
+/// Only web addresses: a document must not be able to start a file or another program.
+fn web_url(url: &str) -> Result<Url, AppError> {
+    Url::parse(url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .ok_or_else(|| AppError::Invalid("Only web links can be opened".into()))
+}
+
+fn render(document: &Document, format: ExportFormat) -> Result<String, AppError> {
+    match format {
+        // `document` already has the fixes applied, so there are none left to pass.
+        ExportFormat::Markdown => Ok(to_markdown(document, &Fixes::new())),
+        ExportFormat::Json => {
+            serde_json::to_string_pretty(document).map_err(|e| AppError::Io(e.to_string()))
+        }
+    }
+}
+
+fn default_file_name(document_name: &str, format: ExportFormat) -> String {
+    let stem = Path::new(document_name)
+        .file_stem()
+        .map_or_else(|| "document".into(), |s| s.to_string_lossy());
+    format!("{stem}.{}", format.extension())
+}
+
+/// Refuses a path whose extension is not the format's, so an export cannot replace
+/// some other kind of file.
+fn write_export(path: &Path, format: ExportFormat, text: &str) -> Result<(), AppError> {
+    let matches = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()));
+    if !matches {
+        return Err(AppError::Invalid(format!(
+            "The file name must end in .{}",
+            format.extension()
+        )));
+    }
+    std::fs::write(path, text)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn settings(backend: Shared<'_>) -> Settings {
+    backend.settings()
+}
+
+#[tauri::command]
+pub fn save_settings(backend: Shared<'_>, settings: Settings) -> Result<(), AppError> {
+    backend.save_settings(settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_web_links_are_opened() {
+        assert!(web_url("https://example.com/a?b").is_ok());
+        for bad in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "/Applications/x.app",
+            "mailto:a@b.c",
+        ] {
+            assert!(web_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn export_names_follow_the_pdf_and_the_format() {
+        assert_eq!(
+            default_file_name("stock.report.pdf", ExportFormat::Markdown),
+            "stock.report.md"
+        );
+        assert_eq!(default_file_name("a.PDF", ExportFormat::Json), "a.json");
+    }
+
+    #[test]
+    fn export_refuses_a_path_with_another_extension() {
+        let dir = std::env::temp_dir().join(format!("pagemelt-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for bad in ["x.zshrc", "x", ".zshrc", "x.json"] {
+            assert!(write_export(&dir.join(bad), ExportFormat::Markdown, "t").is_err());
+            assert!(!dir.join(bad).exists());
+        }
+        write_export(&dir.join("x.MD"), ExportFormat::Markdown, "t").unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

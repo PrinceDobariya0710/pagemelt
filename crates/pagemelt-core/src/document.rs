@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 
 /// Identifies a document within one library session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct DocumentId(pub u64);
 
 /// A 1-based page number. Zero is unrepresentable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct PageNumber(pub NonZeroU32);
 
 impl PageNumber {
@@ -27,6 +29,7 @@ impl PageNumber {
 
 /// A block's position: its page and its index in that page's block list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct BlockId {
     pub page: PageNumber,
     pub index: u32,
@@ -34,6 +37,7 @@ pub struct BlockId {
 
 /// A box as fractions of the page (0 to 1, origin top left), so any zoom can scale it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct BBox {
     pub x0: f32,
     pub y0: f32,
@@ -60,6 +64,7 @@ impl BBox {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BlockKind {
     Heading { level: u8 },
@@ -75,6 +80,7 @@ pub enum BlockKind {
 
 /// Which engine produced a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Engine {
     TextLayer,
@@ -86,6 +92,7 @@ pub enum Engine {
 /// `markdown` is the block's own Markdown; tables are GitHub pipe tables or HTML
 /// when they have merged cells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Block {
     pub kind: BlockKind,
     pub bbox: Option<BBox>,
@@ -98,6 +105,7 @@ pub struct Block {
 
 /// Why a block needs a person to look at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum CheckReason {
     LowConfidence,
@@ -107,12 +115,14 @@ pub enum CheckReason {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Check {
     pub block: BlockId,
     pub reason: CheckReason,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PageSource {
     TextLayer,
@@ -120,6 +130,7 @@ pub enum PageSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Page {
     pub number: PageNumber,
     pub width_pt: f32,
@@ -130,6 +141,7 @@ pub struct Page {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Document {
     pub id: DocumentId,
     pub path: PathBuf,
@@ -141,6 +153,7 @@ pub type Fixes = BTreeMap<BlockId, String>;
 
 /// Where a document is in its life. Finished pages are kept on failure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum JobState {
     Waiting,

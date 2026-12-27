@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the UI may do: call the app commands, listen to events, the open dialog, open web links.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "dialog:allow-open",
+    "allow-documents",
+    "allow-add-files",
+    "allow-document",
+    "allow-page-image",
+    "allow-save-fix",
+    "allow-confirm-check",
+    "allow-export",
+    "allow-open-link",
+    "allow-settings",
+    "allow-save-settings"
+  ]
+}

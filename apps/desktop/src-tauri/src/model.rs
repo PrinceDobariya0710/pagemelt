@@ -1,0 +1,89 @@
+//! Types that only the app shell needs. Document types come from `pagemelt-core`.
+
+use pagemelt_core::document::{DocumentId, JobState};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri_specta::Event;
+
+/// One row in the files column.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct DocumentSummary {
+    pub id: DocumentId,
+    pub name: String,
+    pub pages: u32,
+    pub state: JobState,
+    /// 1-based pages that still have an open check, for the page strip.
+    pub check_pages: Vec<u32>,
+}
+
+/// Emitted whenever a document changes state. At most 10 per second per document.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct JobProgress {
+    pub id: DocumentId,
+    pub state: JobState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum ExportFormat {
+    Markdown,
+    Json,
+}
+
+impl ExportFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::Json => "json",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Markdown => "Markdown",
+            Self::Json => "JSON",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+/// "Auto" uses the text layer or the default OCR engine; the others name a language
+/// whose pack is downloaded on first use (BUILD-PLAN decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum Language {
+    Auto,
+    English,
+    Chinese,
+    Japanese,
+    Hindi,
+    Gujarati,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Settings {
+    pub theme: Theme,
+    pub save_folder: String,
+    pub language: Language,
+}
+
+#[derive(Debug, thiserror::Error, Serialize, Type)]
+#[serde(tag = "kind", content = "message")]
+pub enum AppError {
+    #[error("document not found")]
+    NotFound,
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Io(String),
+}
+
+impl From<std::io::Error> for AppError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e.to_string())
+    }
+}

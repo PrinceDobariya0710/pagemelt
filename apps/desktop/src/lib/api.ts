@@ -1,0 +1,35 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { commands } from "../bindings";
+import type { AppError, BlockId, DocumentId, ExportFormat, PageNumber, Settings } from "../types";
+
+/** A rejected command carries an `AppError`; anything else is a string or an Error. */
+export function errorMessage(e: unknown): string {
+  if (typeof e === "object" && e !== null && "kind" in e) {
+    const err = e as AppError;
+    return err.kind === "NotFound" ? "That file is no longer in the list." : err.message;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+export const api = {
+  documents: () => commands.documents(),
+  addFiles: (paths: string[]) => commands.addFiles(paths),
+  document: (id: DocumentId) => commands.document(id),
+  pageImageUrl: async (id: DocumentId, page: PageNumber) => convertFileSrc(await commands.pageImage(id, page)),
+  saveFix: (id: DocumentId, block: BlockId, markdown: string) => commands.saveFix(id, block, markdown),
+  confirmCheck: (id: DocumentId, block: BlockId) => commands.confirmCheck(id, block),
+  /** Rust shows the save dialog; resolves to the path written, or null when cancelled. */
+  export: (id: DocumentId, format: ExportFormat) => commands.export(id, format),
+  openLink: (url: string) => commands.openLink(url),
+  settings: () => commands.settings(),
+  saveSettings: (s: Settings) => commands.saveSettings(s),
+};
+
+/** The PDF picker. Returns nothing when the user cancels. */
+export async function choosePdfs(): Promise<string[]> {
+  const picked = await open({ multiple: true, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  return picked ?? [];
+}
+
+export const chooseFolder = async (): Promise<string | null> => open({ directory: true });

@@ -1,0 +1,20 @@
+// Short names for the generated types the UI reads. Commands return the "Serialize" shapes.
+export type {
+  AppError,
+  BBox,
+  BlockKind,
+  BlockId,
+  Check,
+  DocumentId,
+  ExportFormat,
+  Language,
+  PageNumber,
+  Settings,
+  Theme,
+  Block_Serialize as Block,
+  DocumentSummary_Serialize as DocumentSummary,
+  Document_Serialize as Doc,
+  JobProgress_Serialize as JobProgress,
+  JobState_Serialize as JobState,
+  Page_Serialize as Page,
+} from "./bindings";
