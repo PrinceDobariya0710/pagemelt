@@ -126,6 +126,9 @@ pub enum ModelSet {
 }
 
 /// OCR engines, built once and reused for every page.
+///
+/// shortcut: both engines load their own copy of the OCR models, so peak RSS is
+/// overstated for every variant; phase 2 replaces this with the real adapter.
 pub struct ScanEngines {
     ocr: OAROCR,
     structure: OARStructure,
@@ -162,8 +165,11 @@ impl ScanEngines {
         let table_dict = model(models, "table_structure_dict_ch.txt")?;
 
         let builder = match set {
+            // Ruled (wired) tables need a structure model too, or Light drops them.
             ModelSet::Light => OARStructureBuilder::new(model(models, "pp-doclayout-s.onnx")?)
-                .layout_model_name("PP-DocLayout-S"),
+                .layout_model_name("PP-DocLayout-S")
+                .with_wired_table_structure(slanet.clone())
+                .wired_table_structure_model_name("SLANet_plus"),
             ModelSet::Full => {
                 let wired = model(models, "slanext_wired.onnx")?;
                 let wired_cells = model(models, "rt-detr-l_wired_table_cell_det.onnx")?;

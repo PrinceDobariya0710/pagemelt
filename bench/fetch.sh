@@ -25,7 +25,8 @@ fetch() { # url dest; skips files already present
     [ -s "$2" ] && return 0
     mkdir -p "$(dirname "$2")"
     # Some source names contain spaces; -g stops curl treating brackets as globs.
-    curl -gsfL --retry 3 -o "$2.part" "${1// /%20}" && mv "$2.part" "$2"
+    curl -gsfL --retry 3 -o "$2.part" "${1// /%20}" || { echo "fetch failed: $1" >&2; return 1; }
+    mv "$2.part" "$2"
 }
 
 fetch "$OLMOCR/table_tests.jsonl" "$DATA/olmocr/table_tests.jsonl"
