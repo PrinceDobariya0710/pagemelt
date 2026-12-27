@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
+use pagemelt_core::document::{BlockId, CheckReason, Document, DocumentId, PageNumber};
 
 use pagemelt_core::options::EngineChoice;
 use pagemelt_core::supervisor::{Folder, FolderContents, FolderId};
@@ -63,6 +63,12 @@ pub trait Backend: Send + Sync {
 
     /// Marks the check on `block` as reviewed. Reports the new state through the sink.
     fn confirm_check(&self, id: DocumentId, block: BlockId) -> Result<(), AppError>;
+
+    /// [`pagemelt_core::supervisor::Library::fix_all`]. Reports the new state through the sink.
+    fn fix_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, AppError>;
+
+    /// [`pagemelt_core::supervisor::Library::confirm_all`].
+    fn confirm_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, AppError>;
 
     fn settings(&self) -> Settings;
     fn save_settings(&self, settings: Settings) -> Result<(), AppError>;

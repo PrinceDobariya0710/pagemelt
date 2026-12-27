@@ -2,6 +2,8 @@
 //! broken table (the text can be right and the structure wrong), so tables get
 //! their own structural checks.
 
+use std::ops::Range;
+
 use crate::document::{BlockId, BlockKind, Check, CheckReason, Engine, Page};
 
 /// OCR lines below this confidence are flagged.
@@ -59,38 +61,62 @@ pub fn find(page: &Page) -> Vec<Check> {
 /// `H in lakh`, `` ` 12,345 `` or `C 500 crore`. The letter alone proves nothing, so
 /// an amount has to follow it.
 fn has_currency_glyph(text: &str) -> bool {
-    let mut stand_ins = text
-        .char_indices()
-        .filter(|(_, c)| CURRENCY_STAND_INS.contains(c));
-    stand_ins.any(|(at, glyph)| {
-        let before = &text[..at];
-        // Part of a word or code ("ABC", "B.C"), not a sign of its own.
-        if before
-            .chars()
-            .next_back()
-            .is_some_and(|c| !c.is_whitespace() && !"(|>*_\\".contains(c))
-        {
-            return false;
-        }
-        let after = &text[at + glyph.len_utf8()..];
-        let rest = after.trim_start();
-        if let Some(unit) = rest.strip_prefix("in ").filter(|_| rest != after) {
-            // "Class C in thousands" is a sentence, so Western units need "(" or a backtick.
-            return starts_with_word(unit, &["crore", "lakh", "lac"])
-                || ((glyph == '`' || before.trim_end().ends_with('('))
-                    && starts_with_word(unit, &["million", "billion", "thousand"]));
-        }
-        let end = rest
-            .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
-            .unwrap_or(rest.len());
-        let (number, tail) = rest.split_at(end);
-        number.starts_with(|c: char| c.is_ascii_digit())
-            && (is_grouped(number)
-                || starts_with_word(
-                    tail.trim_start(),
-                    &["crore", "lakh", "lac", "million", "billion"],
-                ))
-    })
+    currency_stand_ins(text).next().is_some()
+}
+
+/// `markdown` with every stand-in [`has_currency_glyph`] finds replaced by `₹`.
+pub(crate) fn replace_currency_glyphs(markdown: &str) -> String {
+    let mut fixed = String::with_capacity(markdown.len());
+    let mut copied = 0;
+    for found in currency_stand_ins(markdown) {
+        fixed.push_str(&markdown[copied..found.start]);
+        fixed.push('₹');
+        copied = found.end;
+    }
+    fixed.push_str(&markdown[copied..]);
+    fixed
+}
+
+/// Byte ranges of the stand-ins in `text`, in order. A backtick's Markdown escape is
+/// part of its range.
+fn currency_stand_ins(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    text.char_indices()
+        .filter(|(_, c)| CURRENCY_STAND_INS.contains(c))
+        .filter(|&(at, glyph)| stands_for_currency(text, at, glyph))
+        .map(|(at, glyph)| {
+            let escaped = glyph == '`' && text[..at].ends_with('\\');
+            at - usize::from(escaped)..at + glyph.len_utf8()
+        })
+}
+
+fn stands_for_currency(text: &str, at: usize, glyph: char) -> bool {
+    let before = &text[..at];
+    // Part of a word or code ("ABC", "B.C"), not a sign of its own.
+    if before
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace() && !"(|>*_\\".contains(c))
+    {
+        return false;
+    }
+    let after = &text[at + glyph.len_utf8()..];
+    let rest = after.trim_start();
+    if let Some(unit) = rest.strip_prefix("in ").filter(|_| rest != after) {
+        // "Class C in thousands" is a sentence, so Western units need "(" or a backtick.
+        return starts_with_word(unit, &["crore", "lakh", "lac"])
+            || ((glyph == '`' || before.trim_end().ends_with('('))
+                && starts_with_word(unit, &["million", "billion", "thousand"]));
+    }
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+        .unwrap_or(rest.len());
+    let (number, tail) = rest.split_at(end);
+    number.starts_with(|c: char| c.is_ascii_digit())
+        && (is_grouped(number)
+            || starts_with_word(
+                tail.trim_start(),
+                &["crore", "lakh", "lac", "million", "billion"],
+            ))
 }
 
 /// Whether `text` starts with one of `words`, or its plural, in any case.
@@ -228,6 +254,19 @@ mod tests {
         assert_eq!(reasons(&p), vec![CheckReason::UnevenTableRows]);
     }
 
+    const NOT_CURRENCY: &[&str] = &[
+        "Vitamin C in the diet",
+        "Vitamin C in thousands of foods",
+        "Class C in 2,500 homes",
+        "See section C 3 of the report",
+        "Plan C 2024 and H 1 results",
+        "ABC 1,234 and H2O",
+        "Appendix B.C 1,000",
+        "Run `make` then `5` times",
+        "(₹ in crore)",
+        "C, 1,000 units",
+    ];
+
     #[test]
     fn rupee_stored_as_another_glyph_is_flagged() {
         for text in [
@@ -243,19 +282,25 @@ mod tests {
         ] {
             assert!(has_currency_glyph(text), "{text}");
         }
-        for text in [
-            "Vitamin C in the diet",
-            "Vitamin C in thousands of foods",
-            "Class C in 2,500 homes",
-            "See section C 3 of the report",
-            "Plan C 2024 and H 1 results",
-            "ABC 1,234 and H2O",
-            "Appendix B.C 1,000",
-            "Run `make` then `5` times",
-            "(₹ in crore)",
-            "C, 1,000 units",
-        ] {
+        for text in NOT_CURRENCY {
             assert!(!has_currency_glyph(text), "{text}");
+            assert_eq!(replace_currency_glyphs(text), *text);
+        }
+    }
+
+    #[test]
+    fn stand_ins_are_replaced_with_the_rupee_sign() {
+        for (text, fixed) in [
+            ("(C in crore)", "(₹ in crore)"),
+            ("| Total | C 1,234.56 |", "| Total | ₹ 1,234.56 |"),
+            ("\\` 9 crore", "₹ 9 crore"),
+            ("` in thousands", "₹ in thousands"),
+            (
+                "**( H in Lakhs)** Vitamin C, H1,23,456",
+                "**( ₹ in Lakhs)** Vitamin C, ₹1,23,456",
+            ),
+        ] {
+            assert_eq!(replace_currency_glyphs(text), fixed);
         }
     }
 

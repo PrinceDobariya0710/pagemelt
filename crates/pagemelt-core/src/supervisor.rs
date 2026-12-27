@@ -22,7 +22,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-use crate::document::{BlockId, Check, Document, DocumentId, Fixes, JobState, Page, PageNumber};
+use crate::checks;
+use crate::document::{
+    BlockId, Check, CheckReason, Document, DocumentId, Fixes, JobState, Page, PageNumber,
+};
 use crate::engine::require_pdf;
 use crate::limits;
 use crate::options::{ConvertOptions, EngineChoice};
@@ -75,6 +78,8 @@ pub enum LibraryError {
     NothingToRetry(u32),
     #[error("block {} of page {} does not exist", .0.index + 1, .0.page.get())]
     UnknownBlock(BlockId),
+    #[error("only currency sign checks can be fixed all at once")]
+    NoBulkFix(CheckReason),
     #[error("{0} is not a PDF")]
     NotAPdf(String),
     #[error("no such folder")]
@@ -106,7 +111,7 @@ pub struct DocumentOverview {
     pub check_pages: Vec<u32>,
     /// The engine choice the document was converted with.
     pub engine: EngineChoice,
-    /// The user has fixes or confirmed checks, which [`Library::rerun`] would drop.
+    /// The user has fixes or confirmed or ignored checks, which [`Library::rerun`] would drop.
     pub edited: bool,
     /// Time spent converting, retried pages included. `None` until a conversion
     /// job has ended, and for documents saved before it was recorded.
@@ -151,6 +156,8 @@ struct DocState {
     /// Kept apart from engine output so a retry never loses them.
     fixes: Fixes,
     confirmed: BTreeSet<BlockId>,
+    /// Checks resolved in bulk, per reason, so the block's other checks stay open.
+    dismissed: BTreeSet<(BlockId, CheckReason)>,
     /// See [`DocumentOverview::elapsed_ms`].
     elapsed_ms: Option<u64>,
 }
@@ -169,6 +176,7 @@ impl DocState {
             total: 0,
             fixes: Fixes::new(),
             confirmed: BTreeSet::new(),
+            dismissed: BTreeSet::new(),
             elapsed_ms: None,
         }
     }
@@ -177,7 +185,12 @@ impl DocState {
         self.pages
             .values()
             .flat_map(|p| &p.checks)
-            .filter(|c| !self.confirmed.contains(&c.block))
+            .filter(|c| self.is_open(c))
+    }
+
+    fn is_open(&self, check: &Check) -> bool {
+        !self.confirmed.contains(&check.block)
+            && !self.dismissed.contains(&(check.block, check.reason))
     }
 
     /// Blocks with an open check. A block with two reasons counts once, as review shows it.
@@ -475,6 +488,82 @@ impl Library {
         self.shared.save_doc(id)
     }
 
+    /// Writes `₹` over the stand-in glyphs in every block with an open `reason`
+    /// check, on top of the user's fix where there is one, and marks those checks
+    /// reviewed. The block's other checks stay open. Returns how many blocks changed.
+    ///
+    /// # Errors
+    /// [`LibraryError::UnknownDocument`], [`LibraryError::NoBulkFix`] unless
+    /// `reason` is [`CheckReason::CurrencyGlyph`], [`LibraryError::Storage`].
+    pub fn fix_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, LibraryError> {
+        if reason != CheckReason::CurrencyGlyph {
+            return Err(LibraryError::NoBulkFix(reason));
+        }
+        self.resolve_all(id, reason, Some(checks::replace_currency_glyphs))
+    }
+
+    /// Marks every open `reason` check reviewed, leaving the text as it is. The
+    /// blocks' other checks stay open. Returns how many blocks had such a check.
+    ///
+    /// # Errors
+    /// [`LibraryError::UnknownDocument`], [`LibraryError::Storage`].
+    pub fn confirm_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, LibraryError> {
+        self.resolve_all(id, reason, None)
+    }
+
+    /// Dismisses every open `reason` check in one save. Counts the blocks `fix`
+    /// changed, or without a `fix` the blocks dismissed.
+    fn resolve_all(
+        &self,
+        id: DocumentId,
+        reason: CheckReason,
+        fix: Option<fn(&str) -> String>,
+    ) -> Result<u32, LibraryError> {
+        let (count, state) = {
+            let mut inner = self.shared.lock();
+            let doc = inner
+                .docs
+                .get_mut(&id)
+                .ok_or(LibraryError::UnknownDocument(id))?;
+            let blocks: BTreeSet<BlockId> = doc
+                .open_checks()
+                .filter(|c| c.reason == reason)
+                .map(|c| c.block)
+                .collect();
+            if blocks.is_empty() {
+                return Ok(0);
+            }
+            let mut count = 0;
+            for block in blocks {
+                if let Some(fix) = fix {
+                    let engine_text = doc
+                        .pages
+                        .get(&block.page)
+                        .and_then(|p| p.blocks.get(block.index as usize));
+                    let Some(text) = doc.fixes.get(&block).or(engine_text.map(|b| &b.markdown))
+                    else {
+                        continue;
+                    };
+                    let fixed = fix(text);
+                    if fixed != *text {
+                        doc.fixes.insert(block, fixed);
+                        count += 1;
+                    }
+                } else {
+                    count += 1;
+                }
+                doc.dismissed.insert((block, reason));
+            }
+            if matches!(doc.state, JobState::Check { .. }) {
+                doc.state = JobState::finished(doc.open_blocks());
+            }
+            (count, doc.state.clone())
+        };
+        (self.shared.callback)(LibraryEvent::State { id, state });
+        self.shared.save_doc(id)?;
+        Ok(count)
+    }
+
     /// The document as the user sees it: fixes applied, confirmed checks removed,
     /// and only the pages converted so far.
     pub fn view(&self, id: DocumentId) -> Option<Document> {
@@ -482,7 +571,7 @@ impl Library {
         let doc = inner.docs.get(&id)?;
         let mut pages: Vec<Page> = doc.pages.values().cloned().collect();
         for page in &mut pages {
-            page.checks.retain(|c| !doc.confirmed.contains(&c.block));
+            page.checks.retain(|c| doc.is_open(c));
             for (index, block) in page.blocks.iter_mut().enumerate() {
                 let at = BlockId {
                     page: page.number,
@@ -519,7 +608,9 @@ impl Library {
                     state: doc.state.clone(),
                     check_pages,
                     engine: doc.options.engine,
-                    edited: !doc.fixes.is_empty() || !doc.confirmed.is_empty(),
+                    edited: !(doc.fixes.is_empty()
+                        && doc.confirmed.is_empty()
+                        && doc.dismissed.is_empty()),
                     elapsed_ms: doc.elapsed_ms,
                     failed_pages: doc.failed.len() as u32,
                 }

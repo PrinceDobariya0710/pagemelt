@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pagemelt_core::document::{BlockId, DocumentId, JobState, PageNumber};
+use pagemelt_core::document::{
+    BlockId, CheckReason, DocumentId, Fixes, JobState, PageNumber, to_markdown,
+};
 use pagemelt_core::limits;
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
@@ -294,6 +296,58 @@ fn confirming_reports_the_state_again() {
         r.lib.confirm_check(id, block(9, 0)),
         Err(LibraryError::UnknownBlock(_))
     ));
+}
+
+#[test]
+fn currency_glyphs_are_fixed_all_at_once() {
+    let r = rig("rupee", "rupee", |_| {});
+    let id = r.lib.add("a.pdf").unwrap();
+    assert_eq!(wait_done(&r.lib, id), JobState::Check { count: 6 });
+    r.lib
+        .save_fix(id, block(1, 0), "mine (C in crore)".into())
+        .unwrap();
+    assert!(matches!(
+        r.lib.fix_all(id, CheckReason::GarbledText),
+        Err(LibraryError::NoBulkFix(_))
+    ));
+
+    let glyph = CheckReason::CurrencyGlyph;
+    assert_eq!(r.lib.fix_all(id, glyph).unwrap(), 6);
+    let view = r.lib.view(id).unwrap();
+    assert_eq!(view.pages[0].blocks[0].markdown, "mine (₹ in crore)");
+    let out = to_markdown(&view, &Fixes::new());
+    assert!(out.contains("| Total | ₹ 1,234 |"), "{out}");
+    assert!(!out.contains("C in crore"), "{out}");
+    // The uneven tables still need a look.
+    assert_eq!(r.lib.state(id), Some(JobState::Check { count: 3 }));
+    assert!(
+        view.pages
+            .iter()
+            .flat_map(|p| &p.checks)
+            .all(|c| c.reason == CheckReason::UnevenTableRows)
+    );
+    assert_eq!(r.lib.fix_all(id, glyph).unwrap(), 0);
+}
+
+#[test]
+fn ignoring_all_leaves_the_text_and_survives_a_restart() {
+    let store = std::env::temp_dir().join(format!("pagemelt-test-ignore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store);
+    let r = rig("ignore", "rupee", |_| {});
+    let mut config =
+        LibraryConfig::new(env!("CARGO_BIN_EXE_pagemelt-worker").into(), r.dir.clone());
+    config.worker_env = vec![("PAGEMELT_FAKE".into(), "rupee".into())];
+    let lib = Library::open(config.clone(), &store, |_| {}).unwrap();
+    let id = lib.add("a.pdf").unwrap();
+    wait_done(&lib, id);
+    assert_eq!(lib.confirm_all(id, CheckReason::CurrencyGlyph).unwrap(), 6);
+    drop(lib);
+    let lib = Library::open(config, &store, |_| {}).unwrap();
+    assert_eq!(lib.state(id), Some(JobState::Check { count: 3 }));
+    assert!(lib.overview()[0].edited);
+    let view = lib.view(id).unwrap();
+    assert!(view.pages[0].blocks[0].markdown.contains("(C in crore)"));
+    assert_eq!(view.pages[0].checks.len(), 1);
 }
 
 #[test]

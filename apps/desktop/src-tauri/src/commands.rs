@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
+use pagemelt_core::document::{
+    BlockId, CheckReason, Document, DocumentId, Fixes, PageNumber, to_markdown,
+};
 use pagemelt_core::language::LanguageInfo;
 use pagemelt_core::options::EngineChoice;
 use pagemelt_core::supervisor::{Folder, FolderContents, FolderId};
@@ -145,6 +147,22 @@ pub fn save_fix(
 #[tauri::command]
 pub fn confirm_check(backend: Shared<'_>, id: DocumentId, block: BlockId) -> Result<(), AppError> {
     backend.confirm_check(id, block)
+}
+
+/// Fixes every open check of `reason`; returns how many blocks changed.
+#[tauri::command]
+pub fn fix_all(backend: Shared<'_>, id: DocumentId, reason: CheckReason) -> Result<u32, AppError> {
+    backend.fix_all(id, reason)
+}
+
+/// Ignores every open check of `reason`; returns how many blocks had one.
+#[tauri::command]
+pub fn confirm_all(
+    backend: Shared<'_>,
+    id: DocumentId,
+    reason: CheckReason,
+) -> Result<u32, AppError> {
+    backend.confirm_all(id, reason)
 }
 
 /// Asks where to save, then writes there. The webview never supplies a write path.

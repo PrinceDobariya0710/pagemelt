@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, pageTotal, PDF_PAGE_TOKENS, shortCount, tokenSavings, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, pageTotal, PDF_PAGE_TOKENS, shortCount, tokenSavings, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, placesWith, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
 import type { BlockId, Doc, DocumentSummary, EngineChoice } from "../types";
 import { ConversionSummary } from "./ConversionSummary";
+import { CurrencyNotice } from "./CurrencyNotice";
 import { FilesColumn, type LibraryProps } from "./FilesColumn";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
@@ -175,6 +176,25 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     }
   };
 
+  const resolveCurrency = async (replace: boolean) => {
+    if (confirming.current) return;
+    confirming.current = true;
+    try {
+      // Saved first, so the replacement lands on what was typed.
+      await flush();
+      const count = await (replace ? api.fixAll : api.confirmAll)(id, "currency_glyph");
+      const after = await api.document(id);
+      // Unsaved-text overrides would hide the replaced Markdown.
+      setEdits({});
+      setDoc(after);
+      setAnnounced(`${replace ? "Replaced" : "Ignored"} ${count}`);
+    } catch (e) {
+      fail(errorMessage(e));
+    } finally {
+      confirming.current = false;
+    }
+  };
+
   const rerun = async () => {
     try {
       await api.rerun(id);
@@ -250,6 +270,8 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const currencyPlaces = doc ? placesWith(doc, "currency_glyph") : 0;
+
   const total = doc ? estimateTokens(documentMarkdown(doc, edits)) : 0;
   const savings = tokenSavings(total, doc ? doc.pages.length : 0);
 
@@ -262,6 +284,7 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
           <button type="button" className="outline" onClick={convertAgain}>Convert again</button>
         </div>
       )}
+      {currencyPlaces > 0 && <CurrencyNotice places={currencyPlaces} onReplace={() => void resolveCurrency(true)} onIgnore={() => void resolveCurrency(false)} />}
       {showSummary && doc && <ConversionSummary doc={doc} summary={summary} onReview={review} onClose={() => setShowSummary(false)} />}
       <span className="sr" role="status">{announced}</span>
       <dialog ref={ask} className="ask" aria-labelledby="ask-text">

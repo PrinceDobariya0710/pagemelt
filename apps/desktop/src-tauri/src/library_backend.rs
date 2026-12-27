@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
+use pagemelt_core::document::{BlockId, CheckReason, Document, DocumentId, PageNumber};
 use pagemelt_core::indra::{self, Variant};
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
 use pagemelt_core::supervisor::{
@@ -228,6 +228,14 @@ impl Backend for LibraryBackend {
 
     fn confirm_check(&self, id: DocumentId, block: BlockId) -> Result<(), AppError> {
         Ok(self.library.confirm_check(id, block)?)
+    }
+
+    fn fix_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, AppError> {
+        Ok(self.library.fix_all(id, reason)?)
+    }
+
+    fn confirm_all(&self, id: DocumentId, reason: CheckReason) -> Result<u32, AppError> {
+        Ok(self.library.confirm_all(id, reason)?)
     }
 
     fn settings(&self) -> Settings {
