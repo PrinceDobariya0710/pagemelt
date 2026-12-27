@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, pageTotal, engineLabel, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, pageTotal, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
 import type { BlockId, Doc, DocumentSummary, EngineChoice } from "../types";
+import { ConversionSummary } from "./ConversionSummary";
 import { FilesColumn, type LibraryProps } from "./FilesColumn";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
@@ -39,6 +40,11 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   const [view, setView] = useState<View>("md");
   const [tab, setTab] = useState<Tab>("md");
   const [copied, setCopied] = useState(false);
+  const [reveal, setReveal] = useState(0);
+  const [announced, setAnnounced] = useState("");
+  const [showSummary, setShowSummary] = useState(false);
+  const lastState = useRef(summary.state.state);
+  const confirming = useRef(false);
   const [filesOpen, setFilesOpen] = useStoredFlag("pagemelt.files", true);
   const [thumbs, setThumbs] = useStoredFlag("pagemelt.thumbnails", true);
   const [image, setImage] = useState<{ page: number; url: string | null }>({ page: 0, url: null });
@@ -58,6 +64,18 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     };
     // `fail` only forwards to a callback that always reads the latest props.
   }, [id, stateSig]);
+
+  // The summary opens by itself when a conversion watched here ends.
+  useEffect(() => {
+    const was = lastState.current;
+    const now = summary.state.state;
+    lastState.current = now;
+    const running = (s: typeof now) => s === "waiting" || s === "converting";
+    if (running(was) && !running(now)) {
+      setShowSummary(true);
+      setAnnounced("Conversion finished");
+    }
+  }, [summary.state.state]);
 
   // A failed page is missing from the document, so move by position, not by number.
   const at = Math.max(0, doc?.pages.findIndex((p) => p.number === pageNo) ?? 0);
@@ -88,7 +106,10 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   const check =
     activeIndex === undefined
       ? null
-      : { index: activeIndex, position: checksHere.length > 1 ? `${checksHere.findIndex((c) => c.block.index === activeIndex) + 1} of ${checksHere.length} on this page` : null };
+      : { index: activeIndex };
+  // The check the card shows, else the selection on this page.
+  const where = doc ? checkPosition(doc, { page: shown, index: check?.index ?? -1 }) : null;
+  const position = !where?.total ? undefined : where.at ? `${where.at} of ${where.total}` : `${where.total} to check`;
 
   const edit = (index: number, markdown: string) => {
     if (!page) return;
@@ -97,7 +118,7 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     save(block, markdown);
   };
   const selectHere = (index: number) => page && setSelected({ page: page.number, index });
-  const step = (by: number) => {
+  const turn = (by: number) => {
     const target = doc?.pages[at + by];
     if (target) setPageNo(target.number);
   };
@@ -109,25 +130,48 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     return target || shown;
   };
 
-  const next = () => {
-    if (!doc) return;
-    const target = nextTarget(doc, selected);
-    if (!target) return;
+  /** Selects a block and brings it into view on the page and in the Markdown. */
+  const go = (from: Doc, target: BlockId, said = "") => {
     setPageNo(target.page);
     setSelected(target);
+    setReveal((r) => r + 1);
     setView("md");
     setTab("md");
+    const { at, total } = checkPosition(from, target);
+    setAnnounced(`${said}${at ? `Check ${at} of ${total}` : "Block"}, page ${target.page}`);
+  };
+
+  const step = (by: 1 | -1) => {
+    // Away from the selection, the search starts at the shown page.
+    const target = doc && stepTarget(doc, selected?.page === shown ? selected : { page: shown, index: -1 }, by);
+    if (doc && target) go(doc, target);
+  };
+  const next = () => step(1);
+  const previous = () => step(-1);
+
+  const review = () => {
+    const target = doc && stepTarget(doc, null, 1);
+    setShowSummary(false);
+    if (doc && target) go(doc, target);
   };
 
   const confirm = async () => {
-    if (!doc || check === null || !page) return;
+    // One at a time, so a second press cannot confirm a check nobody has seen.
+    if (!doc || check === null || !page || confirming.current) return;
+    confirming.current = true;
     const block = { page: page.number, index: check.index };
     try {
       await flush();
       await api.confirmCheck(id, block);
-      setDoc(await api.document(id));
+      const after = await api.document(id);
+      setDoc(after);
+      const target = openChecks(after).length > 0 ? stepTarget(after, block, 1) : null;
+      if (target) go(after, target, "Confirmed. ");
+      else setAnnounced("Confirmed. Nothing left to check");
     } catch (e) {
       fail(errorMessage(e));
+    } finally {
+      confirming.current = false;
     }
   };
 
@@ -181,8 +225,8 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   const first = () => void jump("1");
   const last = () => void jump(String(pageCount));
   const toggleFiles = () => setFilesOpen(!filesOpen);
-  const keys = useRef({ next, confirm, exportDoc, step, first, last, toggleFiles, hasCheck: check !== null });
-  keys.current = { next, confirm, exportDoc, step, first, last, toggleFiles, hasCheck: check !== null };
+  const keys = useRef({ next, previous, confirm, exportDoc, turn, first, last, toggleFiles, hasCheck: check !== null });
+  keys.current = { next, previous, confirm, exportDoc, turn, first, last, toggleFiles, hasCheck: check !== null };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The confirmation dialog owns the keyboard while it is open.
@@ -195,10 +239,10 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
       if (mod && e.key.toLowerCase() === "f") return e.preventDefault(), setView("md"), setTab("md"), void window.setTimeout(() => editor.current?.openSearch());
       if (mod || e.altKey || isTyping(e.target)) return;
       const onControl = e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName);
-      if (e.key.toLowerCase() === "n") return k.next();
-      if (e.key === "Enter" && k.hasCheck && !onControl) return void k.confirm();
-      if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.step(-1);
-      if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.step(1);
+      if (e.key.toLowerCase() === "n") return e.shiftKey ? k.previous() : k.next();
+      if (e.key === "Enter" && !e.repeat && k.hasCheck && !onControl) return void k.confirm();
+      if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.turn(-1);
+      if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.turn(1);
       if (e.key === "Home") return e.preventDefault(), k.first();
       if (e.key === "End") return e.preventDefault(), k.last();
     };
@@ -210,13 +254,15 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
 
   return (
     <>
-      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} engine={engine} onEngine={onEngine} />
+      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onPrevious={previous} position={position} onSummary={() => setShowSummary((s) => !s)} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} engine={engine} onEngine={onEngine} />
       {engine && engine !== summary.engine && (
         <div className="banner" role="status">
           <span>Engine changed — Convert again to use {engineLabel(engine)}</span>
           <button type="button" className="outline" onClick={convertAgain}>Convert again</button>
         </div>
       )}
+      {showSummary && doc && <ConversionSummary doc={doc} summary={summary} onReview={review} onClose={() => setShowSummary(false)} />}
+      <span className="sr" role="status">{announced}</span>
       <dialog ref={ask} className="ask" aria-labelledby="ask-text">
         <p id="ask-text">Convert again with {engineLabel(engine ?? summary.engine)}? Your edits to this document will be replaced.</p>
         <form method="dialog">
@@ -233,10 +279,11 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
             imageUrl={imageUrl}
             selected={selectedHere}
             layout={layout}
+            reveal={reveal}
             onLayout={setLayout}
             onSelect={selectHere}
-            onPrev={at > 0 ? () => step(-1) : undefined}
-            onNext={doc && at < doc.pages.length - 1 ? () => step(1) : undefined}
+            onPrev={at > 0 ? () => turn(-1) : undefined}
+            onNext={doc && at < doc.pages.length - 1 ? () => turn(1) : undefined}
             onJump={jump}
             thumbs={thumbs}
             onThumbs={setThumbs}
@@ -253,10 +300,12 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
             view={view}
             onView={setView}
             selected={selectedHere}
+            reveal={reveal}
+            onReveal={(index) => doc && go(doc, { page: page.number, index })}
             onSelect={selectHere}
             onEdit={edit}
             imageUrl={imageUrl}
-            check={check}
+            check={check && { ...check, position: where?.at ? `Check ${position}` : null }}
             onConfirm={confirm}
             editor={editor}
           />

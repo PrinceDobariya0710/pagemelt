@@ -108,6 +108,11 @@ pub struct DocumentOverview {
     pub engine: EngineChoice,
     /// The user has fixes or confirmed checks, which [`Library::rerun`] would drop.
     pub edited: bool,
+    /// Time spent converting, retried pages included. `None` until a conversion
+    /// job has ended, and for documents saved before it was recorded.
+    pub elapsed_ms: Option<u64>,
+    /// Pages that could not be converted.
+    pub failed_pages: u32,
 }
 
 /// Progress, delivered to the callback given to [`Library::new`].
@@ -146,6 +151,8 @@ struct DocState {
     /// Kept apart from engine output so a retry never loses them.
     fixes: Fixes,
     confirmed: BTreeSet<BlockId>,
+    /// See [`DocumentOverview::elapsed_ms`].
+    elapsed_ms: Option<u64>,
 }
 
 impl DocState {
@@ -162,6 +169,7 @@ impl DocState {
             total: 0,
             fixes: Fixes::new(),
             confirmed: BTreeSet::new(),
+            elapsed_ms: None,
         }
     }
 
@@ -504,6 +512,8 @@ impl Library {
                     check_pages,
                     engine: doc.options.engine,
                     edited: !doc.fixes.is_empty() || !doc.confirmed.is_empty(),
+                    elapsed_ms: doc.elapsed_ms,
+                    failed_pages: doc.failed.len() as u32,
                 }
             })
             .collect()
@@ -961,6 +971,7 @@ impl Runner {
         if last.is_some() {
             self.shared.report_running(converting(&self.shared, id));
         }
+        let started = Instant::now();
         let mut cursor = first;
         let mut deaths = 0;
         let mut dead_end = None;
@@ -976,6 +987,7 @@ impl Runner {
                     if self.shared.store.is_some() && self.shared.lock().shutdown {
                         return;
                     }
+                    self.add_elapsed(started);
                     self.shared.report_running(cancelled());
                     Shared::log_unsaved(self.shared.save_doc(id));
                     return;
@@ -1001,6 +1013,8 @@ impl Runner {
                 }
             }
         }
+        // Before the final state, so whoever reads it on that event sees the time.
+        self.add_elapsed(started);
         if let Some((page, reason)) = dead_end {
             self.shared
                 .report_running(JobState::Failed { page, reason });
@@ -1008,6 +1022,13 @@ impl Runner {
             self.shared.report_running(final_state(&self.shared, id));
         }
         Shared::log_unsaved(self.shared.save_doc(id));
+    }
+
+    fn add_elapsed(&self, started: Instant) {
+        let spent = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if let Some((_, doc)) = self.shared.lock().running_doc() {
+            doc.elapsed_ms = Some(doc.elapsed_ms.unwrap_or(0).saturating_add(spent));
+        }
     }
 
     fn fail_page(&self, page: u32, reason: String) {

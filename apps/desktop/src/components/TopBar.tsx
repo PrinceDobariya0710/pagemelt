@@ -7,6 +7,10 @@ interface Props {
   copied?: boolean;
   settingsOpen: boolean;
   onNext?: () => void;
+  onPrevious?: () => void;
+  /** "3 of 6"; absent when nothing is left to check. */
+  position?: string;
+  onSummary?: () => void;
   onRerun?: () => void;
   onCopy?: () => void;
   onExport?: () => void;
@@ -30,7 +34,7 @@ function EnginePicker({ engine, onEngine }: { engine: EngineChoice; onEngine: (e
   );
 }
 
-export function TopBar({ fileName, copied, settingsOpen, onNext, onRerun, onCopy, onExport, onToggleSettings, engine, onEngine }: Props) {
+export function TopBar({ fileName, copied, settingsOpen, onNext, onPrevious, position, onSummary, onRerun, onCopy, onExport, onToggleSettings, engine, onEngine }: Props) {
   const picker = engine && onEngine ? <EnginePicker engine={engine} onEngine={onEngine} /> : null;
   return (
     <header className="top">
@@ -43,6 +47,13 @@ export function TopBar({ fileName, copied, settingsOpen, onNext, onRerun, onCopy
       ) : (
         <>
           <span className="fname" title={fileName}>{fileName}</span>
+          <button type="button" className="outline" onClick={onSummary} title="Conversion summary">Summary</button>
+          {position && (
+            <>
+              <button type="button" onClick={onPrevious} aria-label="Previous check" aria-keyshortcuts="Shift+N" title="Previous check (Shift+N)">&#8249;</button>
+              <span className="position">{position}</span>
+            </>
+          )}
           <button type="button" onClick={onNext} aria-keyshortcuts="N" title="Next to check (N)">Next to check</button>
           {picker}
           <button type="button" className="outline" onClick={onRerun} title="Convert this document again with the engine chosen in Settings">Convert again</button>

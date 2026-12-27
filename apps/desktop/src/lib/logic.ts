@@ -32,22 +32,46 @@ export const documentMarkdown = (doc: Doc, edits: Edits): string => {
   return out ? `${out}\n` : "";
 };
 
-/** Open checks in reading order. */
+/** Blocks with an open check, in reading order. A block with two reasons is one stop. */
 export const openChecks = (doc: Doc): BlockId[] =>
-  doc.pages.flatMap((p) => p.checks.map((c) => c.block)).sort((a, b) => a.page - b.page || a.index - b.index);
+  [...new Map(doc.pages.flatMap((p) => p.checks.map((c) => [blockKey(c.block), c.block] as const))).values()].sort(byPosition);
+
+const byPosition = (a: BlockId, b: BlockId): number => a.page - b.page || a.index - b.index;
 
 /**
- * Where "Next to check" goes: the next open check after `current`, wrapping round.
- * With nothing left to check it steps through every block instead.
+ * Where "Next to check" (`by` 1) and "Previous check" (-1) go from `current`, wrapping
+ * round. With nothing left to check they step through every block instead.
  */
-export function nextTarget(doc: Doc, current: BlockId | null): BlockId | null {
+export function stepTarget(doc: Doc, current: BlockId | null, by: 1 | -1): BlockId | null {
   const flagged = openChecks(doc);
   const all = flagged.length > 0 ? flagged : doc.pages.flatMap((p) => p.blocks.map((_, index) => ({ page: p.number, index })));
-  if (all.length === 0) return null;
-  const at = all.findIndex((b) => sameBlock(b, current));
-  if (at >= 0) return all[(at + 1) % all.length] ?? null;
-  const after = all.find((b) => !current || b.page > current.page || (b.page === current.page && b.index > current.index));
-  return after ?? all[0] ?? null;
+  const found =
+    by === 1
+      ? all.find((b) => !current || byPosition(b, current) > 0)
+      : [...all].reverse().find((b) => !current || byPosition(b, current) < 0);
+  return found ?? all.at(by === 1 ? 0 : -1) ?? null;
+}
+
+/** "3 of 6": where `current` is among the open checks; `at` is 0 when it is not one of them. */
+export function checkPosition(doc: Doc, current: BlockId | null): { at: number; total: number } {
+  const open = openChecks(doc);
+  return { at: open.findIndex((b) => sameBlock(b, current)) + 1, total: open.length };
+}
+
+// ---- Conversion summary -----------------------------------------------------------------
+
+/** What the summary counts from the converted pages. */
+export function conversionSummary(doc: Doc) {
+  const ocr = doc.pages.filter((p) => p.source === "ocr").length;
+  const models = doc.pages.flatMap((p) => p.blocks.flatMap((b) => (typeof b.engine === "object" ? [b.engine.ocr.name] : [])));
+  return { processed: doc.pages.length, textLayer: doc.pages.length - ocr, ocr, models: [...new Set(models)], toCheck: openChecks(doc).length };
+}
+
+export function formatElapsed(ms: number | null): string {
+  if (ms === null) return "Not recorded";
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")} s`;
 }
 
 // ---- Markdown view: one string per page, blocks separated by a blank line -------------

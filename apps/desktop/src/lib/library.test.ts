@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DocumentSummary } from "../types";
 import { cssPoint, inFolder, listStep, openDocument } from "./library";
 
-const doc = (id: number, folder: number): DocumentSummary => ({ id, folder, name: `${id}.pdf`, pages: 1, state: { state: "ready" }, check_pages: [], engine: "Auto", edited: false });
+const doc = (id: number, folder: number): DocumentSummary => ({ id, folder, name: `${id}.pdf`, pages: 1, state: { state: "ready" }, check_pages: [], engine: "Auto", edited: false, elapsed_ms: null, failed_pages: 0 });
 
 describe("library lists", () => {
   const all = [doc(1, 0), doc(2, 5), doc(3, 5)];

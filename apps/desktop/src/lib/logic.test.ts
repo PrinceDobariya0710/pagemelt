@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, DocumentSummary } from "../types";
-import { applyEdit, blockAtOffset, blockKey, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, nextTarget, pageCells, serialQueue, statusOf } from "./logic";
+import { applyEdit, blockAtOffset, blockKey, checkPosition, conversionSummary, formatElapsed, openChecks, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, stepTarget, pageCells, serialQueue, statusOf } from "./logic";
 
 const block = (markdown: string) => ({ kind: { type: "paragraph" as const }, bbox: null, markdown, confidence: null, engine: "text_layer" as const });
 const doc = (checks: [number, number][]): Doc => ({
@@ -24,20 +24,20 @@ describe("estimateTokens", () => {
   });
 });
 
-describe("nextTarget", () => {
+describe("stepTarget", () => {
   it("goes to the first open check, then the next, wrapping round", () => {
     const d = doc([[1, 2], [2, 0]]);
-    expect(nextTarget(d, null)).toEqual({ page: 1, index: 2 });
-    expect(nextTarget(d, { page: 1, index: 2 })).toEqual({ page: 2, index: 0 });
-    expect(nextTarget(d, { page: 2, index: 0 })).toEqual({ page: 1, index: 2 });
+    expect(stepTarget(d, null, 1)).toEqual({ page: 1, index: 2 });
+    expect(stepTarget(d, { page: 1, index: 2 }, 1)).toEqual({ page: 2, index: 0 });
+    expect(stepTarget(d, { page: 2, index: 0 }, 1)).toEqual({ page: 1, index: 2 });
   });
   it("jumps from an unflagged block to the next flagged one", () => {
-    expect(nextTarget(doc([[2, 1]]), { page: 1, index: 0 })).toEqual({ page: 2, index: 1 });
+    expect(stepTarget(doc([[2, 1]]), { page: 1, index: 0 }, 1)).toEqual({ page: 2, index: 1 });
   });
   it("steps through every block once nothing is left to check", () => {
     const d = doc([]);
-    expect(nextTarget(d, { page: 1, index: 2 })).toEqual({ page: 2, index: 0 });
-    expect(nextTarget(d, { page: 2, index: 2 })).toEqual({ page: 1, index: 0 });
+    expect(stepTarget(d, { page: 1, index: 2 }, 1)).toEqual({ page: 2, index: 0 });
+    expect(stepTarget(d, { page: 2, index: 2 }, 1)).toEqual({ page: 1, index: 0 });
   });
 });
 
@@ -69,7 +69,7 @@ describe("cropRatio", () => {
 });
 
 describe("files column", () => {
-  const s = (state: DocumentSummary["state"], check_pages: number[] = []): DocumentSummary => ({ id: 1, name: "a.pdf", folder: 0, pages: 3, state, check_pages, engine: "Auto", edited: false });
+  const s = (state: DocumentSummary["state"], check_pages: number[] = []): DocumentSummary => ({ id: 1, name: "a.pdf", folder: 0, pages: 3, state, check_pages, engine: "Auto", edited: false, elapsed_ms: null, failed_pages: 0 });
   it("words every state", () => {
     expect(statusOf({ state: "converting", done: 3, total: 12 }).word).toBe("Converting page 4 of 12");
     expect(statusOf({ state: "check", count: 1 }).word).toBe("Check 1 number");
@@ -118,5 +118,44 @@ describe("documentMarkdown", () => {
     expect(documentMarkdown(doc, { [blockKey({ page: 1, index: 2 })]: "13,500" })).toBe(
       "*Page 1 of 2*\n\n# Title\n\n13,500\n\n*End of page 1 of 2*\n\n---\n\n*Page 2 of 2*\n\nEnd.\n\n*End of page 2 of 2*\n",
     );
+  });
+});
+
+describe("review order", () => {
+  const d = doc([[1, 1], [2, 0], [2, 2]]);
+
+  it("steps back as well as forward, wrapping round", () => {
+    expect(stepTarget(d, null, -1)).toEqual({ page: 2, index: 2 });
+    expect(stepTarget(d, { page: 2, index: 0 }, -1)).toEqual({ page: 1, index: 1 });
+    expect(stepTarget(d, { page: 1, index: 1 }, -1)).toEqual({ page: 2, index: 2 });
+  });
+
+  it("starts from the shown page when nothing on it is selected", () => {
+    expect(stepTarget(d, { page: 2, index: -1 }, 1)).toEqual({ page: 2, index: 0 });
+    expect(stepTarget(d, { page: 2, index: -1 }, -1)).toEqual({ page: 1, index: 1 });
+  });
+
+  it("counts a block with two reasons once, so it cannot trap Next", () => {
+    const twice = doc([[1, 1], [1, 1], [2, 0]]);
+    expect(openChecks(twice)).toHaveLength(2);
+    expect(stepTarget(twice, { page: 1, index: 1 }, 1)).toEqual({ page: 2, index: 0 });
+  });
+
+  it("says where a check is among the open ones", () => {
+    expect(checkPosition(d, { page: 2, index: 0 })).toEqual({ at: 2, total: 3 });
+    expect(checkPosition(d, { page: 2, index: 1 })).toEqual({ at: 0, total: 3 });
+  });
+});
+
+describe("conversion summary", () => {
+  it("counts pages by where their text came from", () => {
+    const d = doc([[1, 1]]);
+    d.pages[1]!.source = "text_layer";
+    d.pages[0]!.blocks[0]!.engine = { ocr: { name: "PP-OCR" } };
+    expect(conversionSummary(d)).toEqual({ processed: 2, textLayer: 1, ocr: 1, models: ["PP-OCR"], toCheck: 1 });
+  });
+
+  it("formats the time", () => {
+    expect([null, 840, 42_400, 185_000].map(formatElapsed)).toEqual(["Not recorded", "0.8 s", "42 s", "3 min 05 s"]);
   });
 });

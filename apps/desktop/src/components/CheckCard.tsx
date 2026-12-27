@@ -16,19 +16,22 @@ interface Props {
   /** Page width over height, so the crop is not stretched. */
   pageRatio: number;
   value: string;
-  /** "1 of 3 on this page" when there are several. */
+  /** "Check 3 of 6" among the document's open checks. */
   position: string | null;
   onChange: (value: string) => void;
   onConfirm: () => void;
+  onShow: () => void;
 }
 
 /** The page crop beside what was read. Confirm after correcting it. */
-export function CheckCard({ reason, bbox, imageUrl, pageRatio, value, position, onChange, onConfirm }: Props) {
+export function CheckCard({ reason, bbox, imageUrl, pageRatio, value, position, onChange, onConfirm, onShow }: Props) {
   return (
-    <div className="card" role="group" aria-label={TITLES[reason]}>
+    // A click anywhere that is not a control leads to the source; the button does it by keyboard.
+    <div className="card" role="group" aria-label={TITLES[reason]} onClick={(e) => !(e.target as Element).closest("textarea,button,label") && onShow()}>
       <div className="card-head">
         <strong>{TITLES[reason]}</strong>
         <span>{position ?? "Compare it with the page"}</span>
+        <button type="button" className="outline" onClick={onShow}>Show on page</button>
       </div>
       <div className="card-grid">
         <div>
@@ -45,7 +48,7 @@ export function CheckCard({ reason, bbox, imageUrl, pageRatio, value, position, 
             rows={value.split("\n").length + 1}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) onConfirm();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.repeat) onConfirm();
             }}
           />
         </div>

@@ -182,6 +182,10 @@ export type DocumentSummary_Deserialize = {
 	engine: EngineChoice,
 	/**  It has fixes or confirmed checks that converting again would replace. */
 	edited: boolean,
+	/**  Time spent converting; `None` while converting or when it was not recorded. */
+	elapsed_ms?: number | null,
+	/**  Pages that could not be converted. */
+	failed_pages: number,
 };
 
 /**  One row in the files column. */
@@ -197,6 +201,10 @@ export type DocumentSummary_Serialize = {
 	engine: EngineChoice,
 	/**  It has fixes or confirmed checks that converting again would replace. */
 	edited: boolean,
+	/**  Time spent converting; `None` while converting or when it was not recorded. */
+	elapsed_ms: number | null,
+	/**  Pages that could not be converted. */
+	failed_pages: number,
 };
 
 export type Document_Deserialize = {

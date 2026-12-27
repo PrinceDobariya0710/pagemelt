@@ -19,6 +19,9 @@ interface Props {
   view: View;
   onView: (v: View) => void;
   selected: number | null;
+  reveal: number;
+  /** Jumps to the card's block on the page and in the editor. */
+  onReveal: (index: number) => void;
   onSelect: (index: number) => void;
   onEdit: (index: number, markdown: string) => void;
   imageUrl: string | null;
@@ -28,7 +31,7 @@ interface Props {
   editor: Ref<EditorHandle>;
 }
 
-export function ResultPane({ page, texts, total, view, onView, selected, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
+export function ResultPane({ page, texts, total, view, onView, selected, reveal, onReveal, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
   const preview = useMemo(() => pageMarkdown(page.number, total, texts), [page.number, total, texts]);
   const json = useMemo(
     () =>
@@ -70,12 +73,13 @@ export function ResultPane({ page, texts, total, view, onView, selected, onSelec
               position={check.position}
               onChange={(v) => onEdit(check.index, v)}
               onConfirm={onConfirm}
+              onShow={() => onReveal(check.index)}
             />
           )}
           {page.blocks.length === 0 ? (
             <p className="empty-note">No text on this page yet.</p>
           ) : (
-            <MarkdownEditor blocks={texts} selected={selected} onSelect={onSelect} onEdit={onEdit} handle={editor} />
+            <MarkdownEditor blocks={texts} selected={selected} reveal={reveal} onSelect={onSelect} onEdit={onEdit} handle={editor} />
           )}
         </>
       )}

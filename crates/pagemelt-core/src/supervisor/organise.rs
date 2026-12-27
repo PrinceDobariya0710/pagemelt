@@ -192,6 +192,7 @@ impl Library {
                 doc.pages.clear();
                 doc.failed.clear();
                 doc.total = 0;
+                doc.elapsed_ms = None;
             }
             let copy = DocumentId(inner.next_id);
             inner.next_id += 1;
@@ -275,6 +276,7 @@ impl DocState {
             run: 0,
             fixes: self.fixes.clone(),
             confirmed: self.confirmed.clone(),
+            elapsed_ms: self.elapsed_ms,
         }
     }
 }

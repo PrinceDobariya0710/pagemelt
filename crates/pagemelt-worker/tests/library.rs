@@ -112,3 +112,42 @@ fn deleting_a_converting_document_stops_it_and_the_queue_goes_on() {
     assert_eq!(lib.state(hung), None);
     assert!(!dir.join(format!("library/docs/{}.json", hung.0)).exists());
 }
+
+fn elapsed(lib: &Library, id: DocumentId) -> Option<u64> {
+    lib.overview()
+        .into_iter()
+        .find(|d| d.id == id)
+        .and_then(|d| d.elapsed_ms)
+}
+
+#[test]
+fn conversion_time_and_failed_pages_are_recorded_and_saved() {
+    let dir = scratch("timing");
+    let mut config = LibraryConfig::new(env!("CARGO_BIN_EXE_pagemelt-worker").into(), dir.clone());
+    // Page 2 hangs, so the job takes at least the timeout and loses that page.
+    config.page_timeout = Duration::from_secs(1);
+    config.worker_env = vec![("PAGEMELT_FAKE".into(), "hang".into())];
+    let lib = Library::open(config, &dir.join("library"), |_| {}).unwrap();
+    let id = lib.add(dir.join("a.pdf")).unwrap();
+    wait_for("never failed", || {
+        matches!(lib.state(id), Some(JobState::Failed { .. }))
+    });
+    let spent = elapsed(&lib, id).unwrap();
+    assert!(spent >= 1000, "{spent}");
+    assert_eq!(lib.overview()[0].failed_pages, 1);
+    drop(lib);
+
+    let lib = open(&dir, "ok");
+    assert_eq!(elapsed(&lib, id), Some(spent));
+    drop(lib);
+
+    // A file saved before the time was recorded still loads.
+    let saved = dir.join(format!("library/docs/{}.json", id.0));
+    let old = std::fs::read_to_string(&saved).unwrap();
+    let field = format!(",\"elapsed_ms\":{spent}");
+    assert!(old.contains(&field));
+    std::fs::write(&saved, old.replace(&field, "")).unwrap();
+    let lib = open(&dir, "ok");
+    assert_eq!(elapsed(&lib, id), None);
+    assert_eq!(pages(&lib, id), 2);
+}

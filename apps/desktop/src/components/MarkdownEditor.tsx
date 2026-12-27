@@ -16,6 +16,8 @@ interface Props {
   /** One Markdown string per block, in page order. */
   blocks: readonly string[];
   selected: number | null;
+  /** Counts jumps to a check; each one puts the cursor on the selected block and scrolls to it. */
+  reveal: number;
   onSelect: (index: number) => void;
   onEdit: (index: number, markdown: string) => void;
   handle?: Ref<EditorHandle>;
@@ -55,7 +57,7 @@ const headings = HighlightStyle.define([
  * CodeMirror over one page's Markdown. The text is the blocks joined by blank lines;
  * edits are mapped back to the blocks they touched. Everything it knows comes in as props.
  */
-export function MarkdownEditor({ blocks, selected, onSelect, onEdit, handle }: Props) {
+export function MarkdownEditor({ blocks, selected, reveal, onSelect, onEdit, handle }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const ranges = useRef<BlockRange[]>([]);
@@ -125,6 +127,17 @@ export function MarkdownEditor({ blocks, selected, onSelect, onEdit, handle }: P
     });
     // `chosen` is a fresh object each render; its numbers are what matter.
   }, [selected, chosen?.from, chosen?.to, joined.text]);
+
+  // After the effects above, so the text and the mark are already in place.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !chosen || reveal === 0) return;
+    // Back to the top first, so the check card stays in view when the line fits under it.
+    const pane = host.current?.closest(".pane");
+    if (pane) pane.scrollTop = 0;
+    // A cursor, not a range: typing must not replace the whole block.
+    v.dispatch({ selection: { anchor: chosen.from }, effects: EditorView.scrollIntoView(chosen.from, { y: "nearest", yMargin: 80 }) });
+  }, [reveal]);
 
   return <div ref={host} className="cm-host" />;
 }

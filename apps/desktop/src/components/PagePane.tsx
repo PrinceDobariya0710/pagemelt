@@ -21,6 +21,8 @@ interface Props {
   imageUrl: string | null;
   selected: number | null;
   layout: boolean;
+  /** Counts jumps to a check; each one scrolls the selected box into view. */
+  reveal: number;
   onLayout: (on: boolean) => void;
   onSelect: (index: number) => void;
   onPrev?: () => void;
@@ -33,12 +35,22 @@ interface Props {
 }
 
 /** The original page, with a box over each block. Hover or click selects its Markdown. */
-export function PagePane({ page, pageCount, imageUrl, selected, layout, onLayout, onSelect, onPrev, onNext, onJump, thumbs, onThumbs, thumbnails }: Props) {
+export function PagePane({ page, pageCount, imageUrl, selected, layout, reveal, onLayout, onSelect, onPrev, onNext, onJump, thumbs, onThumbs, thumbnails }: Props) {
   // Set through the ref, not by remounting, so the field keeps focus after a jump.
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (field.current) field.current.value = String(page.number);
   }, [page.number]);
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const area = scroll.current;
+    const box = area?.querySelector(".box.sel");
+    if (!area || !box || reveal === 0) return;
+    // Only this scroller moves; scrollIntoView would also shift the panes around it.
+    const at = box.getBoundingClientRect();
+    const view = area.getBoundingClientRect();
+    area.scrollTop += at.top - view.top - Math.max(16, (view.height - at.height) / 2);
+  }, [reveal]);
   const flagged = new Set(page.checks.map((c) => c.block.index));
   return (
     <section className="pane page" aria-label="Original page">
@@ -66,7 +78,7 @@ export function PagePane({ page, pageCount, imageUrl, selected, layout, onLayout
       </div>
       <div className="page-body">
         {thumbs && thumbnails}
-        <div className="page-scroll">
+        <div className="page-scroll" ref={scroll}>
           <div className={`sheet${layout ? " layout" : ""}`} style={{ aspectRatio: `${page.width_pt} / ${page.height_pt}` }}>
             {imageUrl ? <img src={imageUrl} alt={`Page ${page.number} as scanned`} draggable={false} /> : null}
             {page.blocks.map((b, index) =>
@@ -79,7 +91,7 @@ export function PagePane({ page, pageCount, imageUrl, selected, layout, onLayout
                   aria-pressed={selected === index}
                   aria-label={`${TAG[b.kind.type]}${flagged.has(index) ? ", to check" : ""}`}
                   onClick={() => onSelect(index)}
-                  onMouseEnter={() => onSelect(index)}
+                  onPointerMove={() => selected !== index && onSelect(index)}
                   style={boxStyle(b.bbox)}
                 />
               ) : null,

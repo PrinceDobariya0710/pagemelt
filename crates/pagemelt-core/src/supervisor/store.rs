@@ -43,6 +43,9 @@ struct Content {
     failed: BTreeMap<u32, String>,
     fixes: Vec<(BlockId, String)>,
     confirmed: BTreeSet<BlockId>,
+    /// Missing in files saved by earlier versions.
+    #[serde(default)]
+    elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -91,6 +94,7 @@ impl Store {
                     doc.total = content.total;
                     doc.pages = content.pages.into_iter().map(|p| (p.number, p)).collect();
                     doc.failed = content.failed;
+                    doc.elapsed_ms = content.elapsed_ms;
                 }
             }
             if doc.state == JobState::Waiting {
@@ -145,6 +149,7 @@ impl Shared {
                 failed: doc.failed.clone(),
                 fixes: doc.fixes.iter().map(|(b, t)| (*b, t.clone())).collect(),
                 confirmed: doc.confirmed.clone(),
+                elapsed_ms: doc.elapsed_ms,
             })
         });
         let path = store.content(id);

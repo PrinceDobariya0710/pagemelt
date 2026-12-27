@@ -124,6 +124,8 @@ impl LibraryBackend {
                 check_pages: d.check_pages,
                 engine: d.engine,
                 edited: d.edited,
+                elapsed_ms: d.elapsed_ms,
+                failed_pages: d.failed_pages,
             })
             .collect()
     }

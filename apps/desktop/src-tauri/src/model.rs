@@ -24,6 +24,10 @@ pub struct DocumentSummary {
     pub engine: EngineChoice,
     /// It has fixes or confirmed checks that converting again would replace.
     pub edited: bool,
+    /// Time spent converting; `None` while converting or when it was not recorded.
+    pub elapsed_ms: Option<u64>,
+    /// Pages that could not be converted.
+    pub failed_pages: u32,
 }
 
 /// Emitted whenever a document changes state. At most 10 per second per document.
