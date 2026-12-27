@@ -21,6 +21,20 @@ pub const OCR_DPI: f32 = 150.0;
 /// DPI of the page image shown beside the Markdown.
 pub const PREVIEW_DPI: f32 = 110.0;
 
+/// Longest side of a thumbnail in pixels: twice its width on screen, for dense displays.
+pub const THUMBNAIL_SIDE_PX: u32 = 220;
+/// Page images a render worker makes before it is replaced, so engine leaks cannot grow.
+pub const WORKER_RENDERS: u32 = 500;
+
+/// The DPI at which the longest side of the page is [`THUMBNAIL_SIDE_PX`].
+pub fn thumbnail_dpi(width_pt: f32, height_pt: f32) -> f32 {
+    let longest_inches = width_pt.max(height_pt) / 72.0;
+    if longest_inches <= 0.0 || !longest_inches.is_finite() {
+        return 24.0;
+    }
+    PREVIEW_DPI.min(THUMBNAIL_SIDE_PX as f32 / longest_inches)
+}
+
 /// The DPI to render a page of `width_pt` x `height_pt` at, lowered so neither
 /// side exceeds [`MAX_RENDER_SIDE_PX`].
 pub fn render_dpi(width_pt: f32, height_pt: f32) -> f32 {
@@ -44,6 +58,13 @@ mod tests {
     fn huge_page_is_capped_at_the_side_limit() {
         // A 100-inch poster: 4000 px / 100 in = 40 dpi.
         assert_eq!(render_dpi(7_200.0, 3_600.0), 40.0);
+    }
+
+    #[test]
+    fn thumbnails_fit_their_side_limit() {
+        // Letter is 11 inches long: 220 px / 11 in = 20 dpi.
+        assert_eq!(thumbnail_dpi(612.0, 792.0), 20.0);
+        assert_eq!(thumbnail_dpi(0.0, 0.0), 24.0);
     }
 
     #[test]

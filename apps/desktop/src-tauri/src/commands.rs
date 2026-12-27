@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
 use pagemelt_core::language::LanguageInfo;
+use pagemelt_core::worker::ImageSize;
 use tauri::{AppHandle, State, Url};
 use tauri_plugin_dialog::DialogExt;
 
@@ -40,9 +41,10 @@ pub async fn page_image(
     backend: Shared<'_>,
     id: DocumentId,
     page: PageNumber,
+    size: ImageSize,
 ) -> Result<String, AppError> {
     let backend = Arc::clone(&backend);
-    let path = tauri::async_runtime::spawn_blocking(move || backend.page_image(id, page))
+    let path = tauri::async_runtime::spawn_blocking(move || backend.page_image(id, page, size))
         .await
         .map_err(|e| AppError::Io(e.to_string()))??;
     Ok(path.display().to_string())

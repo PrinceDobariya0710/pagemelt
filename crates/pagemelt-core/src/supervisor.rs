@@ -20,7 +20,7 @@ use crate::document::{BlockId, Check, Document, DocumentId, Fixes, JobState, Pag
 use crate::engine::require_pdf;
 use crate::limits;
 use crate::options::ConvertOptions;
-use crate::worker::{Event, Request};
+use crate::worker::{Event, ImageSize, Request};
 
 /// How often the worker's memory use is read.
 const POLL: Duration = Duration::from_millis(500);
@@ -185,8 +185,15 @@ pub struct Library {
     shared: Arc<Shared>,
     config: LibraryConfig,
     thread: Mutex<Option<JoinHandle<()>>>,
-    /// One page render at a time, so flipping pages cannot pile up workers.
-    render: Mutex<()>,
+    /// The render worker, kept so a long document is parsed once, not per page image.
+    /// Holding the lock also means one render at a time.
+    render: Mutex<Option<Renderer>>,
+}
+
+impl std::fmt::Debug for Renderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Renderer")
+    }
 }
 
 impl std::fmt::Debug for Shared {
@@ -225,7 +232,7 @@ impl Library {
             shared,
             config,
             thread: Mutex::new(Some(thread)),
-            render: Mutex::new(()),
+            render: Mutex::new(None),
         }
     }
 
@@ -243,7 +250,7 @@ impl Library {
             let _ = thread.join();
         }
         // A render in flight holds this until its worker is dead.
-        drop(self.render.lock().unwrap_or_else(PoisonError::into_inner));
+        *self.render.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// Queues a document.
@@ -396,8 +403,8 @@ impl Library {
             .collect()
     }
 
-    /// The path of a PNG of the page under `cache_dir/pages`, rendering it in a
-    /// short-lived worker when it is not there yet. Blocks while rendering.
+    /// The path of a PNG of the page under `cache_dir/pages`, rendering it in the
+    /// render worker when it is not there yet. Blocks while rendering.
     ///
     /// # Errors
     /// [`LibraryError::UnknownDocument`], [`LibraryError::Render`] when the worker
@@ -406,6 +413,7 @@ impl Library {
         &self,
         id: DocumentId,
         page: PageNumber,
+        size: ImageSize,
         cache_dir: &Path,
     ) -> Result<PathBuf, LibraryError> {
         let path = self
@@ -416,37 +424,72 @@ impl Library {
             .map(|d| d.path.clone())
             .ok_or(LibraryError::UnknownDocument(id))?;
         let dir = cache_dir.join("pages");
-        let out = dir.join(format!("{}-{}.png", id.0, page.get()));
-        let _one = self.render.lock().unwrap_or_else(PoisonError::into_inner);
+        let suffix = match size {
+            ImageSize::Page => "",
+            ImageSize::Thumbnail => "-thumb",
+        };
+        let out = dir.join(format!("{}-{}{suffix}.png", id.0, page.get()));
+        // Images appear by rename, so a cached one is whole and needs no lock.
         if out.exists() {
             return Ok(out);
         }
+        let mut renderer = self.render.lock().unwrap_or_else(PoisonError::into_inner);
+        if out.exists() {
+            return Ok(out);
+        }
+        let part = out.with_extension("part.png");
         std::fs::create_dir_all(&dir)
-            .map_err(|e| e.to_string())
-            .and_then(|()| self.render_in_worker(path, page, out.clone()))
-            .map_err(|reason| LibraryError::Render { page, reason })?;
+            .and_then(|()| {
+                self.render_in_worker(&mut renderer, path, page, size, part.clone())
+                    .map_err(std::io::Error::other)
+            })
+            .and_then(|()| std::fs::rename(&part, &out))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                LibraryError::Render {
+                    page,
+                    reason: e.to_string(),
+                }
+            })?;
         Ok(out)
     }
 
+    /// Leaves the worker in `slot` only when it answered, so a broken one is killed.
     fn render_in_worker(
         &self,
+        slot: &mut Option<Renderer>,
         path: PathBuf,
         page: PageNumber,
+        size: ImageSize,
         out: PathBuf,
     ) -> Result<(), String> {
         let stopping = || self.shared.lock().shutdown;
         if stopping() {
             return Err("the library is shutting down".into());
         }
-        // shortcut: the worker opens the whole document for one page; keep a render
-        // worker alive if this is too slow on long documents.
-        let mut worker =
-            Worker::spawn(&self.config).map_err(|e| format!("could not start the worker: {e}"))?;
-        worker
-            .send(&Request::Render { path, page, out })
+        let mut renderer = match slot.take().filter(|r| r.renders < limits::WORKER_RENDERS) {
+            Some(renderer) => renderer,
+            None => Renderer {
+                worker: Worker::spawn(&self.config)
+                    .map_err(|e| format!("could not start the worker: {e}"))?,
+                renders: 0,
+            },
+        };
+        renderer
+            .worker
+            .send(&Request::Render {
+                path,
+                page,
+                out,
+                size,
+            })
             .map_err(|e| format!("worker not accepting work: {e}"))?;
-        match worker.next_event(&self.config, &stopping) {
-            Ok(Event::Rendered) => Ok(()),
+        renderer.renders += 1;
+        match renderer.worker.next_event(&self.config, &stopping) {
+            Ok(Event::Rendered) => {
+                *slot = Some(renderer);
+                Ok(())
+            }
             Ok(Event::Fatal { reason }) | Err(Stop::Died(reason)) => Err(reason),
             Ok(_) => Err("worker sent an unexpected event".into()),
             Err(Stop::Cancelled) => Err("the library is shutting down".into()),
@@ -543,6 +586,11 @@ fn cancelled() -> JobState {
         page: None,
         reason: "cancelled".into(),
     }
+}
+
+struct Renderer {
+    worker: Worker,
+    renders: u32,
 }
 
 /// A running worker process and the stream of what it prints.

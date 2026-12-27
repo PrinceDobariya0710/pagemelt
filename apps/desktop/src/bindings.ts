@@ -15,7 +15,7 @@ export const commands = {
 	 * 
 	 * Rendering waits on a worker process, so it runs off the main thread.
 	 */
-	pageImage: (id: DocumentId, page: PageNumber, options?: InvokeOptions) => __TAURI_INVOKE<string>("page_image", { id, page }, options),
+	pageImage: (id: DocumentId, page: PageNumber, size: ImageSize, options?: InvokeOptions) => __TAURI_INVOKE<string>("page_image", { id, page, size }, options),
 	saveFix: (id: DocumentId, block: BlockId, markdown: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_fix", { id, block, markdown }, options),
 	confirmCheck: (id: DocumentId, block: BlockId, options?: InvokeOptions) => __TAURI_INVOKE<null>("confirm_check", { id, block }, options),
 	/**
@@ -204,6 +204,13 @@ export type EngineChoice =
 "Chandra";
 
 export type ExportFormat = "Markdown" | "Json";
+
+/**  How large a page image to render. */
+export type ImageSize = 
+/**  The page shown beside the Markdown. */
+"Page" | 
+/**  A small image for the thumbnail strip. */
+"Thumbnail";
 
 /**  Emitted whenever a document changes state. At most 10 per second per document. */
 export type JobProgress = JobProgress_Serialize | JobProgress_Deserialize;
