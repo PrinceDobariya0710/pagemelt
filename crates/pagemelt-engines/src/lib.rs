@@ -18,6 +18,9 @@ use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 /// # Errors
 /// [`EngineError::Pdf`] when the file is missing, damaged or encrypted.
 pub fn open_pdf(path: &Path) -> Result<Box<dyn PdfReader>, EngineError> {
+    // LiteParse panics when PDFium is missing; loading it first makes that an error.
+    liteparse_pdfium_sys::dynamic::load_default()
+        .map_err(|e| EngineError::Pdf(format!("the PDF engine could not be loaded: {e}")))?;
     Ok(Box::new(liteparse_reader::LiteParseReader::open(path)?))
 }
 

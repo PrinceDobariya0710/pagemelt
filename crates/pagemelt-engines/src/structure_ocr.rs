@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use image::RgbImage;
 use oar_ocr::domain::structure::{LayoutElement, LayoutElementType, StructureResult};
 use oar_ocr::oarocr::{OARStructure, OARStructureBuilder};
+use oar_ocr::predictors::TextDetectionConfig;
+use oar_ocr::processors::LimitType;
 use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
 use pagemelt_core::limits::MAX_TABLE_SPAN;
@@ -13,6 +15,9 @@ use pagemelt_core::limits::MAX_TABLE_SPAN;
 use crate::escape::{escape_html, escape_markdown, escape_tags};
 
 const ENGINE_NAME: &str = "PP-OCRv6";
+/// Longest side of the image text detection sees. Unlimited, a scanned page needs
+/// 3 to 5 GB; recognition still crops from the full render.
+const DETECTION_MAX_SIDE_PX: u32 = 1_280;
 
 pub(crate) struct StructureOcr {
     structure: OARStructure,
@@ -58,6 +63,11 @@ impl StructureOcr {
             .table_structure_dict_path(model(models, "table_structure_dict_ch.txt")?)
             .with_ocr(det, rec, dict)
             .text_recognition_model_name("PP-OCRv6_small_rec")
+            .text_detection_config(TextDetectionConfig {
+                limit_side_len: Some(DETECTION_MAX_SIDE_PX),
+                limit_type: Some(LimitType::Max),
+                ..Default::default()
+            })
             .build()
             .map_err(ocr_err)?;
         Ok(Self { structure })
