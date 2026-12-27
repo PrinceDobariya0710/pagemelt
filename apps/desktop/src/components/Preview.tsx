@@ -1,12 +1,25 @@
 import { useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { api, errorMessage } from "../lib/api";
 import { webUrl } from "../lib/links";
 
+/** GitHub's sanitize schema (no scripts, styles or event handlers), plus cell spans. */
+const schema = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    td: [...(defaultSchema.attributes?.td ?? []), "colSpan", "rowSpan"],
+    th: [...(defaultSchema.attributes?.th ?? []), "colSpan", "rowSpan"],
+  },
+};
+
 /**
- * Rendered Markdown of an untrusted document. react-markdown drops raw HTML. There are
- * no anchors, so nothing can navigate the window, and no images, so nothing is fetched.
+ * Rendered Markdown of an untrusted document. Raw HTML (our tables, `<sup>`) is parsed
+ * and then sanitized. There are no anchors, so nothing can navigate the window, and no
+ * images, so nothing is fetched.
  */
 export default function Preview({ markdown }: { markdown: string }) {
   const [asked, setAsked] = useState<string | null>(null);
@@ -38,7 +51,7 @@ export default function Preview({ markdown }: { markdown: string }) {
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      <Markdown remarkPlugins={[remarkGfm]} components={components}>{markdown}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, schema]]} components={components}>{markdown}</Markdown>
     </div>
   );
 }

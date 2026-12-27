@@ -50,8 +50,6 @@ fn text_block(kind: BlockKind, markdown: String, bbox: Option<BBox>) -> Block {
 
 /// `None` for blocks that carry nothing to show (rules, empty text).
 fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
-    // LiteParse's own `<u>`/`<sup>` tags are escaped too: in its output they cannot
-    // be told apart from the same characters written in the document.
     let text = escape_markdown(b.text.as_deref().unwrap_or("").trim());
     let (kind, markdown) = match b.kind.as_str() {
         "heading" if !text.is_empty() => {

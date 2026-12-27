@@ -9,8 +9,10 @@ pub(crate) fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Text placed in Markdown: [`escape_tags`], plus `\`, `[`, `]` (no links or images from
+/// Text placed in Markdown: [`escape_tags`], plus `[`, `]` (no links or images from
 /// document text) and runs of three or more backticks or tildes (no code fences).
+/// A `\` before ASCII punctuation is an escape LiteParse already wrote (`\*`): the pair
+/// is kept as it is, so it can neither be doubled nor cancel one of ours.
 pub(crate) fn escape_markdown(text: &str) -> String {
     let text = escape_tags(text);
     let mut out = String::with_capacity(text.len());
@@ -19,8 +21,13 @@ pub(crate) fn escape_markdown(text: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         match c {
-            // A document `\` is doubled, or it would cancel the escape of the `[` after it.
-            '\\' | '[' | ']' => out.push('\\'),
+            '\\' if chars.get(i + 1).is_some_and(char::is_ascii_punctuation) => {
+                out.push(c);
+                out.push(chars[i + 1]);
+                i += 2;
+                continue;
+            }
+            '[' | ']' => out.push('\\'),
             '`' | '~' => {
                 // The whole run is consumed here, so counting stays linear.
                 let run = chars[i..].iter().take_while(|&&n| n == c).count();
@@ -43,13 +50,15 @@ pub(crate) fn escape_markdown(text: &str) -> String {
 
 /// Escapes `<` only where it could start a tag or autolink (`<a`, `</`, `<!`, `<?`)
 /// and `&` only where it starts an entity (`&name;`, `&#123;`, `&#x1F;`), so `a < b`
-/// and `R&D` stay readable. Safe only on a whole string: text joined after it is
+/// and `R&D` stay readable. Bare `<sup>`, `<sub>` and `<u>` (no attributes) pass:
+/// LiteParse writes them and they cannot run code or load anything. Safe only on a whole string: text joined after it is
 /// escaped can complete a tag.
 pub(crate) fn escape_tags(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for (i, c) in text.char_indices() {
         let rest = &text[i + c.len_utf8()..];
         match c {
+            '<' if INLINE_TAGS.iter().any(|t| rest.starts_with(t)) => out.push(c),
             '<' if rest.starts_with(|n: char| n.is_ascii_alphabetic() || "/!?".contains(n)) => {
                 out.push_str("&lt;");
             }
@@ -59,6 +68,8 @@ pub(crate) fn escape_tags(text: &str) -> String {
     }
     out
 }
+
+const INLINE_TAGS: [&str; 6] = ["sup>", "/sup>", "sub>", "/sub>", "u>", "/u>"];
 
 /// Whether what follows a `&` completes an entity.
 fn starts_entity(rest: &str) -> bool {
@@ -103,8 +114,16 @@ mod tests {
     #[test]
     fn document_backslashes_cannot_cancel_an_escape() {
         assert_eq!(
-            escape_markdown(r"\[x\](javascript:alert(1)) \```"),
-            r"\\\[x\\\](javascript:alert(1)) \\\`\`\`"
+            escape_markdown(r"\[x\](javascript:alert(1)) \\[y](javascript:x) \```"),
+            r"\[x\](javascript:alert(1)) \\\[y\](javascript:x) \```"
+        );
+    }
+
+    #[test]
+    fn existing_escapes_and_inline_tags_are_kept() {
+        assert_eq!(
+            escape_markdown(r"31<sup>st</sup> H<sub>2</sub>O <u>a</u> \*b\* C:\dir <sup x=1>"),
+            r"31<sup>st</sup> H<sub>2</sub>O <u>a</u> \*b\* C:\dir &lt;sup x=1>"
         );
     }
 
