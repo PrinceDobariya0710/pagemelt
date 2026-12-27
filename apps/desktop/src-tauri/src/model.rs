@@ -2,6 +2,7 @@
 
 use pagemelt_core::document::{DocumentId, JobState};
 use pagemelt_core::language::Language;
+use pagemelt_core::supervisor::FolderId;
 use std::path::PathBuf;
 
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
@@ -14,6 +15,7 @@ use tauri_specta::Event;
 pub struct DocumentSummary {
     pub id: DocumentId,
     pub name: String,
+    pub folder: FolderId,
     pub pages: u32,
     pub state: JobState,
     /// 1-based pages that still have an open check, for the page strip.

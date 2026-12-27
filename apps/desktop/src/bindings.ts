@@ -6,9 +6,19 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/** Every document of this session. Not in the build plan's list; the UI needs it on start and reload. */
+	/** Every document in the library. Not in the build plan's list; the UI needs it on start and reload. */
 	documents: (options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("documents", undefined, options),
-	addFiles: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("add_files", { paths }, options),
+	addFiles: (paths: string[], folder: FolderId, options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("add_files", { paths, folder }, options),
+	folders: (options?: InvokeOptions) => __TAURI_INVOKE<Folder[]>("folders", undefined, options),
+	createFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Folder>("create_folder", { name }, options),
+	renameFolder: (id: FolderId, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_folder", { id, name }, options),
+	/** The UI confirms first. */
+	deleteFolder: (id: FolderId, contents: FolderContents, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_folder", { id, contents }, options),
+	moveDocument: (id: DocumentId, folder: FolderId, options?: InvokeOptions) => __TAURI_INVOKE<null>("move_document", { id, folder }, options),
+	copyDocument: (id: DocumentId, folder: FolderId, options?: InvokeOptions) => __TAURI_INVOKE<DocumentId>("copy_document", { id, folder }, options),
+	renameDocument: (id: DocumentId, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_document", { id, name }, options),
+	/** Removes it from the library, never from disk. The UI confirms first. */
+	deleteDocument: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_document", { id }, options),
 	document: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<Document_Serialize>("document", { id }, options),
 	/** Converts a document again with the current settings. The UI confirms first. */
 	rerun: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<null>("rerun", { id }, options),
@@ -163,6 +173,7 @@ export type DocumentSummary = DocumentSummary_Serialize | DocumentSummary_Deseri
 export type DocumentSummary_Deserialize = {
 	id: DocumentId,
 	name: string,
+	folder: FolderId,
 	pages: number,
 	state: JobState_Deserialize,
 	/**  1-based pages that still have an open check, for the page strip. */
@@ -177,6 +188,7 @@ export type DocumentSummary_Deserialize = {
 export type DocumentSummary_Serialize = {
 	id: DocumentId,
 	name: string,
+	folder: FolderId,
 	pages: number,
 	state: JobState_Serialize,
 	/**  1-based pages that still have an open check, for the page strip. */
@@ -218,6 +230,17 @@ export type EngineChoice =
 "IndraTiny";
 
 export type ExportFormat = "Markdown" | "Json";
+
+export type Folder = {
+	id: FolderId,
+	name: string,
+};
+
+/**  What becomes of a folder's documents when the folder is deleted. */
+export type FolderContents = "MoveToDefault" | "Delete";
+
+/**  Identifies a folder. [`FolderId::DEFAULT`] always exists. */
+export type FolderId = number;
 
 /**  How large a page image to render. */
 export type ImageSize = 

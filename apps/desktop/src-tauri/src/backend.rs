@@ -9,6 +9,7 @@ use std::sync::Arc;
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 
 use pagemelt_core::options::EngineChoice;
+use pagemelt_core::supervisor::{Folder, FolderContents, FolderId};
 use pagemelt_core::worker::ImageSize;
 
 use crate::model::{AppError, DocumentSummary, IndraStatus, JobProgress, Settings};
@@ -17,11 +18,27 @@ use crate::model::{AppError, DocumentSummary, IndraStatus, JobProgress, Settings
 pub type ProgressSink = Arc<dyn Fn(JobProgress) + Send + Sync>;
 
 pub trait Backend: Send + Sync {
-    /// Every document of this session, in the order they were added.
+    /// Every document in the library, in the order they were added.
     fn documents(&self) -> Vec<DocumentSummary>;
 
-    /// Queues PDFs. Errors when a path is not a readable PDF; nothing is queued then.
-    fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError>;
+    /// Queues PDFs into `folder`. Errors when a path is not a readable PDF;
+    /// nothing is queued then.
+    fn add_files(
+        &self,
+        paths: Vec<PathBuf>,
+        folder: FolderId,
+    ) -> Result<Vec<DocumentSummary>, AppError>;
+
+    /// Default first. The folder and document operations below are those of
+    /// `pagemelt_core::supervisor::Library`.
+    fn folders(&self) -> Vec<Folder>;
+    fn create_folder(&self, name: &str) -> Result<Folder, AppError>;
+    fn rename_folder(&self, id: FolderId, name: &str) -> Result<(), AppError>;
+    fn delete_folder(&self, id: FolderId, contents: FolderContents) -> Result<(), AppError>;
+    fn move_document(&self, id: DocumentId, folder: FolderId) -> Result<(), AppError>;
+    fn copy_document(&self, id: DocumentId, folder: FolderId) -> Result<DocumentId, AppError>;
+    fn rename_document(&self, id: DocumentId, name: &str) -> Result<(), AppError>;
+    fn delete_document(&self, id: DocumentId) -> Result<(), AppError>;
 
     /// Converts a document again with the current settings, dropping its fixes.
     ///

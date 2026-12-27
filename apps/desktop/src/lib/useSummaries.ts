@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { events } from "../bindings";
-import type { DocumentSummary } from "../types";
+import type { DocumentSummary, Folder } from "../types";
 import { api } from "./api";
 import { unlistenAll } from "./tauri";
 
-/** The files list, kept current by `job-progress` events. */
-export function useSummaries(): [DocumentSummary[], () => Promise<void>] {
+/** The files list and folders, kept current by `job-progress` events. */
+export function useSummaries(): [DocumentSummary[], Folder[], () => Promise<void>] {
   const [summaries, setSummaries] = useState<DocumentSummary[]>([]);
-  const refresh = useCallback(async () => setSummaries(await api.documents()), []);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const refresh = useCallback(async () => {
+    const [documents, all] = await Promise.all([api.documents(), api.folders()]);
+    setSummaries(documents);
+    setFolders(all);
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -21,5 +26,5 @@ export function useSummaries(): [DocumentSummary[], () => Promise<void>] {
     );
   }, [refresh]);
 
-  return [summaries, refresh];
+  return [summaries, folders, refresh];
 }

@@ -69,7 +69,7 @@ describe("cropRatio", () => {
 });
 
 describe("files column", () => {
-  const s = (state: DocumentSummary["state"], check_pages: number[] = []): DocumentSummary => ({ id: 1, name: "a.pdf", pages: 3, state, check_pages, engine: "Auto", edited: false });
+  const s = (state: DocumentSummary["state"], check_pages: number[] = []): DocumentSummary => ({ id: 1, name: "a.pdf", folder: 0, pages: 3, state, check_pages, engine: "Auto", edited: false });
   it("words every state", () => {
     expect(statusOf({ state: "converting", done: 3, total: 12 }).word).toBe("Converting page 4 of 12");
     expect(statusOf({ state: "check", count: 1 }).word).toBe("Check 1 number");

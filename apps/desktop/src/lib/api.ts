@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { commands } from "../bindings";
-import type { AppError, BlockId, DocumentId, EngineChoice, ExportFormat, ImageSize, PageNumber, Settings } from "../types";
+import type { AppError, BlockId, DocumentId, EngineChoice, ExportFormat, FolderContents, FolderId, ImageSize, PageNumber, Settings } from "../types";
 
 /** A rejected command carries an `AppError`; anything else is a string or an Error. */
 export function errorMessage(e: unknown): string {
@@ -14,7 +14,15 @@ export function errorMessage(e: unknown): string {
 
 export const api = {
   documents: () => commands.documents(),
-  addFiles: (paths: string[]) => commands.addFiles(paths),
+  addFiles: (paths: string[], folder: FolderId) => commands.addFiles(paths, folder),
+  folders: () => commands.folders(),
+  createFolder: (name: string) => commands.createFolder(name),
+  renameFolder: (id: FolderId, name: string) => commands.renameFolder(id, name),
+  deleteFolder: (id: FolderId, contents: FolderContents) => commands.deleteFolder(id, contents),
+  moveDocument: (id: DocumentId, folder: FolderId) => commands.moveDocument(id, folder),
+  copyDocument: (id: DocumentId, folder: FolderId) => commands.copyDocument(id, folder),
+  renameDocument: (id: DocumentId, name: string) => commands.renameDocument(id, name),
+  deleteDocument: (id: DocumentId) => commands.deleteDocument(id),
   document: (id: DocumentId) => commands.document(id),
   rerun: (id: DocumentId) => commands.rerun(id),
   pageImageUrl: async (id: DocumentId, page: PageNumber, size: ImageSize = "Page") =>

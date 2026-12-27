@@ -25,6 +25,14 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::documents,
             commands::add_files,
+            commands::folders,
+            commands::create_folder,
+            commands::rename_folder,
+            commands::delete_folder,
+            commands::move_document,
+            commands::copy_document,
+            commands::rename_document,
+            commands::delete_document,
             commands::document,
             commands::rerun,
             commands::page_image,
@@ -67,10 +75,11 @@ pub fn run() {
             let backend: Arc<dyn Backend> = Arc::new(LibraryBackend::start(
                 library_backend::config(&paths.resource_dir()?)?,
                 paths.app_cache_dir()?,
+                &paths.app_data_dir()?.join("library"),
                 paths.app_data_dir()?.join("indra-models"),
                 SettingsStore::load(&paths.app_config_dir()?, &paths.home_dir()?),
                 sink,
-            ));
+            )?);
             app.manage(backend);
             Ok(())
         })

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
 use pagemelt_core::language::LanguageInfo;
 use pagemelt_core::options::EngineChoice;
+use pagemelt_core::supervisor::{Folder, FolderContents, FolderId};
 use pagemelt_core::worker::ImageSize;
 use tauri::{AppHandle, State, Url};
 use tauri_plugin_dialog::DialogExt;
@@ -16,7 +17,7 @@ use crate::model::{AppError, DocumentSummary, ExportFormat, IndraDownload, Indra
 
 pub type Shared<'a> = State<'a, Arc<dyn Backend>>;
 
-/// Every document of this session. Not in the build plan's list; the UI needs it on start and reload.
+/// Every document in the library. Not in the build plan's list; the UI needs it on start and reload.
 #[tauri::command]
 pub fn documents(backend: Shared<'_>) -> Vec<DocumentSummary> {
     backend.documents()
@@ -26,8 +27,63 @@ pub fn documents(backend: Shared<'_>) -> Vec<DocumentSummary> {
 pub fn add_files(
     backend: Shared<'_>,
     paths: Vec<String>,
+    folder: FolderId,
 ) -> Result<Vec<DocumentSummary>, AppError> {
-    backend.add_files(paths.into_iter().map(PathBuf::from).collect())
+    backend.add_files(paths.into_iter().map(PathBuf::from).collect(), folder)
+}
+
+#[tauri::command]
+pub fn folders(backend: Shared<'_>) -> Vec<Folder> {
+    backend.folders()
+}
+
+#[tauri::command]
+pub fn create_folder(backend: Shared<'_>, name: String) -> Result<Folder, AppError> {
+    backend.create_folder(&name)
+}
+
+#[tauri::command]
+pub fn rename_folder(backend: Shared<'_>, id: FolderId, name: String) -> Result<(), AppError> {
+    backend.rename_folder(id, &name)
+}
+
+/// The UI confirms first.
+#[tauri::command]
+pub fn delete_folder(
+    backend: Shared<'_>,
+    id: FolderId,
+    contents: FolderContents,
+) -> Result<(), AppError> {
+    backend.delete_folder(id, contents)
+}
+
+#[tauri::command]
+pub fn move_document(
+    backend: Shared<'_>,
+    id: DocumentId,
+    folder: FolderId,
+) -> Result<(), AppError> {
+    backend.move_document(id, folder)
+}
+
+#[tauri::command]
+pub fn copy_document(
+    backend: Shared<'_>,
+    id: DocumentId,
+    folder: FolderId,
+) -> Result<DocumentId, AppError> {
+    backend.copy_document(id, folder)
+}
+
+#[tauri::command]
+pub fn rename_document(backend: Shared<'_>, id: DocumentId, name: String) -> Result<(), AppError> {
+    backend.rename_document(id, &name)
+}
+
+/// Removes it from the library, never from disk. The UI confirms first.
+#[tauri::command]
+pub fn delete_document(backend: Shared<'_>, id: DocumentId) -> Result<(), AppError> {
+    backend.delete_document(id)
 }
 
 /// Converts a document again with the current settings. The UI confirms first.
@@ -135,9 +191,11 @@ fn render(document: &Document, format: ExportFormat) -> Result<String, AppError>
 }
 
 fn default_file_name(document_name: &str, format: ExportFormat) -> String {
-    let stem = Path::new(document_name)
-        .file_stem()
-        .map_or_else(|| "document".into(), |s| s.to_string_lossy());
+    // Only ".pdf" comes off: a renamed document may have dots of its own.
+    let stem = match document_name.rsplit_once('.') {
+        Some((stem, ext)) if ext.eq_ignore_ascii_case("pdf") => stem,
+        _ => document_name,
+    };
     format!("{stem}.{}", format.extension())
 }
 
@@ -221,6 +279,10 @@ mod tests {
             "stock.report.md"
         );
         assert_eq!(default_file_name("a.PDF", ExportFormat::Json), "a.json");
+        assert_eq!(
+            default_file_name("May v1.2", ExportFormat::Json),
+            "May v1.2.json"
+        );
     }
 
     #[test]

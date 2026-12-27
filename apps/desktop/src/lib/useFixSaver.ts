@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { BlockId, DocumentId } from "../types";
+import type { AppError, BlockId, DocumentId } from "../types";
 import { blockKey } from "./logic";
 import { api, errorMessage } from "./api";
 
@@ -22,7 +22,8 @@ export function useFixSaver(id: DocumentId, onError: (message: string) => void) 
       try {
         await api.saveFix(id, p.block, p.markdown);
       } catch (e) {
-        fail.current(errorMessage(e));
+        // Edits still pending when their document is deleted have nowhere to go.
+        if ((e as Partial<AppError>)?.kind !== "NotFound") fail.current(errorMessage(e));
       }
     },
     [id],

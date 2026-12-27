@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 use pagemelt_core::indra::{self, Variant};
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
-use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
+use pagemelt_core::supervisor::{
+    Folder, FolderContents, FolderId, Library, LibraryConfig, LibraryError, LibraryEvent,
+};
 use pagemelt_core::worker::ImageSize;
 
 use crate::backend::{Backend, ProgressSink};
@@ -63,30 +65,33 @@ pub struct LibraryBackend {
 }
 
 impl LibraryBackend {
+    /// # Errors
+    /// [`LibraryError::Storage`] when the saved library cannot be read.
     pub fn start(
         config: LibraryConfig,
         cache_dir: PathBuf,
+        library_dir: &Path,
         // Downloads go in the data folder: the system may empty the cache.
         indra_models: PathBuf,
         settings: SettingsStore,
         sink: ProgressSink,
-    ) -> Self {
+    ) -> Result<Self, LibraryError> {
         // Page images of earlier sessions are private and no longer reachable.
         remove_page_images(&cache_dir);
-        let library = Library::new(config, move |event| {
+        let library = Library::open(config, library_dir, move |event| {
             // Core reports a state after every page, so page events add nothing here.
             if let LibraryEvent::State { id, state } = event {
                 eprintln!("document {}: {state:?}", id.0);
                 sink(JobProgress { id, state });
             }
-        });
-        Self {
+        })?;
+        Ok(Self {
             library,
             cache_dir,
             indra_models,
             downloading: AtomicBool::new(false),
             settings,
-        }
+        })
     }
 
     /// The options of the current settings.
@@ -112,10 +117,8 @@ impl LibraryBackend {
             .into_iter()
             .map(|d| DocumentSummary {
                 id: d.id,
-                name: d
-                    .path
-                    .file_name()
-                    .map_or_else(|| "document".into(), |n| n.to_string_lossy().into_owned()),
+                name: d.name,
+                folder: d.folder,
                 pages: d.pages,
                 state: d.state,
                 check_pages: d.check_pages,
@@ -139,7 +142,7 @@ impl From<LibraryError> for AppError {
     fn from(e: LibraryError) -> Self {
         match e {
             LibraryError::UnknownDocument(_) => Self::NotFound,
-            LibraryError::Render { .. } => Self::Io(e.to_string()),
+            LibraryError::Render { .. } | LibraryError::Storage(_) => Self::Io(e.to_string()),
             _ => Self::Invalid(e.to_string()),
         }
     }
@@ -156,12 +159,48 @@ impl Backend for LibraryBackend {
         self.summary_list()
     }
 
-    fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError> {
+    fn add_files(
+        &self,
+        paths: Vec<PathBuf>,
+        folder: FolderId,
+    ) -> Result<Vec<DocumentSummary>, AppError> {
         let options = self.options()?;
-        let added = self.library.add_all(paths, &options)?;
+        let added = self.library.add_all_to(paths, &options, folder)?;
         let mut list = self.summary_list();
         list.retain(|d| added.contains(&d.id));
         Ok(list)
+    }
+
+    fn folders(&self) -> Vec<Folder> {
+        self.library.folders()
+    }
+
+    fn create_folder(&self, name: &str) -> Result<Folder, AppError> {
+        Ok(self.library.create_folder(name)?)
+    }
+
+    fn rename_folder(&self, id: FolderId, name: &str) -> Result<(), AppError> {
+        Ok(self.library.rename_folder(id, name)?)
+    }
+
+    fn delete_folder(&self, id: FolderId, contents: FolderContents) -> Result<(), AppError> {
+        Ok(self.library.delete_folder(id, contents)?)
+    }
+
+    fn move_document(&self, id: DocumentId, folder: FolderId) -> Result<(), AppError> {
+        Ok(self.library.move_document(id, folder)?)
+    }
+
+    fn copy_document(&self, id: DocumentId, folder: FolderId) -> Result<DocumentId, AppError> {
+        Ok(self.library.copy_document(id, folder)?)
+    }
+
+    fn rename_document(&self, id: DocumentId, name: &str) -> Result<(), AppError> {
+        Ok(self.library.rename_document(id, name)?)
+    }
+
+    fn delete_document(&self, id: DocumentId) -> Result<(), AppError> {
+        Ok(self.library.delete_document(id)?)
     }
 
     fn document(&self, id: DocumentId) -> Result<Document, AppError> {
@@ -247,13 +286,16 @@ mod tests {
         let backend = LibraryBackend::start(
             LibraryConfig::new("no-worker".into(), dir.clone()),
             dir.clone(),
+            &dir.join("library"),
             dir.join("indra-models"),
             SettingsStore::load(&dir, &dir),
             Arc::new(|_| {}),
-        );
-        let refused = backend.add_files(vec!["notes.txt".into()]);
+        )
+        .unwrap();
+        let refused = backend.add_files(vec!["notes.txt".into()], FolderId::DEFAULT);
         assert!(matches!(refused, Err(AppError::Invalid(m)) if m == "notes.txt is not a PDF"));
         assert!(backend.documents().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
         assert!(matches!(
             backend.document(DocumentId(99)),
             Err(AppError::NotFound)
@@ -266,17 +308,19 @@ mod tests {
         let backend = LibraryBackend::start(
             LibraryConfig::new("no-worker".into(), dir.clone()),
             dir.clone(),
+            &dir.join("library"),
             dir.join("indra-models"),
             SettingsStore::load(&dir, &dir),
             Arc::new(|_| {}),
-        );
+        )
+        .unwrap();
         let status = backend.indra_status(EngineChoice::IndraTiny).unwrap();
         assert!(!status.installed && status.bytes > 0);
         assert!(backend.indra_status(EngineChoice::Auto).is_err());
         let mut settings = backend.settings();
         settings.engine = EngineChoice::IndraTiny;
         backend.save_settings(settings).unwrap();
-        let refused = backend.add_files(vec!["a.pdf".into()]);
+        let refused = backend.add_files(vec!["a.pdf".into()], FolderId::DEFAULT);
         assert!(matches!(refused, Err(AppError::Invalid(m)) if m == indra::NOT_DOWNLOADED));
         let refused = backend.rerun(DocumentId(1));
         assert!(matches!(refused, Err(AppError::Invalid(m)) if m == indra::NOT_DOWNLOADED));

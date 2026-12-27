@@ -4,6 +4,12 @@
 //! whole process tree, marks the page failed, keeps every finished page and
 //! carries on with a fresh worker. Nothing here panics on worker misbehaviour.
 
+mod organise;
+mod store;
+
+pub use organise::{Folder, FolderContents, FolderId};
+use store::Store;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -71,6 +77,16 @@ pub enum LibraryError {
     UnknownBlock(BlockId),
     #[error("{0} is not a PDF")]
     NotAPdf(String),
+    #[error("no such folder")]
+    UnknownFolder,
+    #[error("the Default folder cannot be renamed or deleted")]
+    DefaultFolder,
+    #[error("a name needs 1 to 255 characters, without slashes")]
+    InvalidName,
+    #[error("there is already a folder called {0}")]
+    NameTaken(String),
+    #[error("the library could not be saved or read: {0}")]
+    Storage(String),
     #[error("page {} could not be shown: {reason}", .page.get())]
     Render { page: PageNumber, reason: String },
 }
@@ -80,6 +96,9 @@ pub enum LibraryError {
 pub struct DocumentOverview {
     pub id: DocumentId,
     pub path: PathBuf,
+    /// The name the user gave it, else the PDF's file name.
+    pub name: String,
+    pub folder: FolderId,
     /// Pages in the document; 0 until a worker has opened it.
     pub pages: u32,
     pub state: JobState,
@@ -115,6 +134,9 @@ enum Job {
 struct DocState {
     path: PathBuf,
     options: ConvertOptions,
+    folder: FolderId,
+    /// Set by a rename; `None` shows the file name.
+    name: Option<String>,
     pages: BTreeMap<PageNumber, Page>,
     failed: BTreeMap<u32, String>,
     state: JobState,
@@ -131,6 +153,8 @@ impl DocState {
         Self {
             path,
             options,
+            folder: FolderId::DEFAULT,
+            name: None,
             run: 0,
             pages: BTreeMap::new(),
             failed: BTreeMap::new(),
@@ -160,6 +184,8 @@ struct Inner {
     next_id: u64,
     queue: VecDeque<Job>,
     docs: BTreeMap<DocumentId, DocState>,
+    /// The user's folders; Default is implied.
+    folders: Vec<Folder>,
     paused: bool,
     shutdown: bool,
     /// The document being converted and its `run` when that job started.
@@ -180,6 +206,8 @@ struct Shared {
     inner: Mutex<Inner>,
     wake: Condvar,
     callback: Callback,
+    /// `None` keeps the library in memory only.
+    store: Option<Store>,
 }
 
 impl Shared {
@@ -231,23 +259,47 @@ impl std::fmt::Debug for Shared {
 }
 
 impl Library {
-    /// Starts the supervisor thread. `on_event` runs on library threads and must
+    /// A library kept in memory only. Starts the supervisor thread. `on_event` runs on library threads and must
     /// not block for long; the worker waits on nothing it does.
     pub fn new(
         config: LibraryConfig,
         on_event: impl Fn(LibraryEvent) + Send + Sync + 'static,
     ) -> Self {
+        Self::start(config, Arc::new(on_event), Inner::default(), None)
+    }
+
+    /// The library saved in `dir`, created when there is none. Folders, documents,
+    /// fixes and finished pages come back; unfinished documents convert again.
+    ///
+    /// # Errors
+    /// [`LibraryError::Storage`] when `dir` cannot be read or written.
+    pub fn open(
+        config: LibraryConfig,
+        dir: &Path,
+        on_event: impl Fn(LibraryEvent) + Send + Sync + 'static,
+    ) -> Result<Self, LibraryError> {
+        let (store, inner) = Store::load(dir)?;
+        Ok(Self::start(config, Arc::new(on_event), inner, Some(store)))
+    }
+
+    fn start(
+        config: LibraryConfig,
+        callback: Callback,
+        mut inner: Inner,
+        store: Option<Store>,
+    ) -> Self {
+        // Ids start at the clock so files cached under an id by an earlier
+        // session are never mistaken for this one's.
+        inner.next_id = inner.next_id.max(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+        );
         let shared = Arc::new(Shared {
-            inner: Mutex::new(Inner {
-                // Ids start at the clock so files cached under an id by an earlier
-                // session are never mistaken for this one's.
-                next_id: SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |d| d.as_millis() as u64),
-                ..Inner::default()
-            }),
+            inner: Mutex::new(inner),
             wake: Condvar::new(),
-            callback: Arc::new(on_event),
+            callback,
+            store,
         });
         let mut runner = Runner {
             shared: Arc::clone(&shared),
@@ -286,13 +338,17 @@ impl Library {
     /// # Errors
     /// [`LibraryError::QueueFull`] at `limits::MAX_QUEUE` waiting documents.
     pub fn add(&self, path: impl Into<PathBuf>) -> Result<DocumentId, LibraryError> {
-        let ids = self.queue(vec![path.into()], &ConvertOptions::default())?;
+        let ids = self.queue(
+            vec![path.into()],
+            &ConvertOptions::default(),
+            FolderId::DEFAULT,
+        )?;
         // Invariant: `queue` returns one id per path.
         Ok(ids[0])
     }
 
-    /// Queues files chosen by a person: all of them, or none when one of them is
-    /// not a readable PDF or they do not all fit.
+    /// Queues files chosen by a person into the Default folder: all of them, or
+    /// none when one of them is not a readable PDF or they do not all fit.
     ///
     /// # Errors
     /// [`LibraryError::NotAPdf`] with the file's name, [`LibraryError::QueueFull`].
@@ -301,18 +357,33 @@ impl Library {
         paths: Vec<PathBuf>,
         options: &ConvertOptions,
     ) -> Result<Vec<DocumentId>, LibraryError> {
+        self.add_all_to(paths, options, FolderId::DEFAULT)
+    }
+
+    /// [`Library::add_all`] into a folder the user pointed at.
+    ///
+    /// # Errors
+    /// Those of [`Library::add_all`], and [`LibraryError::UnknownFolder`].
+    pub fn add_all_to(
+        &self,
+        paths: Vec<PathBuf>,
+        options: &ConvertOptions,
+        folder: FolderId,
+    ) -> Result<Vec<DocumentId>, LibraryError> {
         if let Some(bad) = paths.iter().find(|p| require_pdf(p).is_err()) {
             return Err(not_a_pdf(bad));
         }
-        self.queue(paths, options)
+        self.queue(paths, options, folder)
     }
 
     fn queue(
         &self,
         paths: Vec<PathBuf>,
         options: &ConvertOptions,
+        folder: FolderId,
     ) -> Result<Vec<DocumentId>, LibraryError> {
         let mut inner = self.shared.lock();
+        inner.require_folder(folder)?;
         if inner.queue.len() + paths.len() > limits::MAX_QUEUE {
             return Err(LibraryError::QueueFull);
         }
@@ -321,12 +392,15 @@ impl Library {
             .map(|path| {
                 let id = DocumentId(inner.next_id);
                 inner.next_id += 1;
-                inner.docs.insert(id, DocState::new(path, options.clone()));
+                let mut doc = DocState::new(path, options.clone());
+                doc.folder = folder;
+                inner.docs.insert(id, doc);
                 inner.queue.push_back(Job::Whole(id));
                 id
             })
             .collect();
         drop(inner);
+        Shared::log_unsaved(self.shared.save_index());
         self.shared.wake.notify_all();
         for &id in &ids {
             (self.shared.callback)(LibraryEvent::State {
@@ -356,7 +430,8 @@ impl Library {
             return Err(LibraryError::UnknownBlock(block));
         }
         doc.fixes.insert(block, markdown);
-        Ok(())
+        drop(inner);
+        self.shared.save_doc(id)
     }
 
     /// Marks the checks on `block` as reviewed and reports the document's state,
@@ -381,7 +456,7 @@ impl Library {
             doc.state.clone()
         };
         (self.shared.callback)(LibraryEvent::State { id, state });
-        Ok(())
+        self.shared.save_doc(id)
     }
 
     /// The document as the user sees it: fixes applied, confirmed checks removed,
@@ -422,6 +497,8 @@ impl Library {
                 DocumentOverview {
                     id,
                     path: doc.path.clone(),
+                    name: doc.name.clone().unwrap_or_else(|| file_name(&doc.path)),
+                    folder: doc.folder,
                     pages: doc.total,
                     state: doc.state.clone(),
                     check_pages,
@@ -546,6 +623,7 @@ impl Library {
         drop(inner);
         if was_queued {
             self.shared.set_state(id, cancelled());
+            Shared::log_unsaved(self.shared.save_doc(id));
         }
         Ok(())
     }
@@ -574,18 +652,24 @@ impl Library {
         if others >= limits::MAX_QUEUE {
             return Err(LibraryError::QueueFull);
         }
-        let Some(run) = inner.docs.get(&id).map(|d| d.run + 1) else {
+        let Some(old) = inner.docs.get(&id) else {
             return Err(LibraryError::UnknownDocument(id));
         };
+        let (run, folder, name) = (old.run + 1, old.folder, old.name.clone());
         inner.queue.retain(|job| job_id(job) != id);
         if inner.running.is_some_and(|(running, _)| running == id) {
             inner.cancel_running = true;
         }
         let mut doc = DocState::new(path, options.clone());
         doc.run = run;
+        doc.folder = folder;
+        doc.name = name;
         inner.docs.insert(id, doc);
         inner.queue.push_back(Job::Whole(id));
         drop(inner);
+        // The old pages and fixes must not come back after a restart.
+        Shared::log_unsaved(self.shared.save_doc(id));
+        Shared::log_unsaved(self.shared.save_index());
         self.shared.wake.notify_all();
         (self.shared.callback)(LibraryEvent::State {
             id,
@@ -649,9 +733,15 @@ impl Drop for Library {
     }
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn not_a_pdf(path: &Path) -> LibraryError {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    LibraryError::NotAPdf(name.to_string_lossy().into_owned())
+    LibraryError::NotAPdf(file_name(path))
 }
 
 fn job_id(job: &Job) -> DocumentId {
@@ -882,7 +972,12 @@ impl Runner {
                 Outcome::Finished => break,
                 Outcome::Cancelled => {
                     self.worker = None;
+                    // Quitting is not cancelling: a saved library converts it next time.
+                    if self.shared.store.is_some() && self.shared.lock().shutdown {
+                        return;
+                    }
                     self.shared.report_running(cancelled());
+                    Shared::log_unsaved(self.shared.save_doc(id));
                     return;
                 }
                 Outcome::Fatal(reason) => {
@@ -912,6 +1007,7 @@ impl Runner {
         } else {
             self.shared.report_running(final_state(&self.shared, id));
         }
+        Shared::log_unsaved(self.shared.save_doc(id));
     }
 
     fn fail_page(&self, page: u32, reason: String) {

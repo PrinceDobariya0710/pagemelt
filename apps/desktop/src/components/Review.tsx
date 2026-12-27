@@ -5,7 +5,7 @@ import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import { useStoredFlag } from "../lib/useStoredFlag";
 import type { BlockId, Doc, DocumentSummary, EngineChoice } from "../types";
-import { FilesColumn } from "./FilesColumn";
+import { FilesColumn, type LibraryProps } from "./FilesColumn";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
 import { ResultPane, type View } from "./ResultPane";
@@ -19,19 +19,16 @@ const pageImages = serialQueue();
 
 interface Props {
   summary: DocumentSummary;
-  summaries: DocumentSummary[];
+  library: LibraryProps;
   settingsOpen: boolean;
   /** The engine chosen in Settings, once they are loaded. */
   engine?: EngineChoice;
-  onRefresh: () => Promise<void>;
-  onPick: (id: number) => void;
-  onAdd: () => void;
   onToggleSettings: () => void;
   onNotice: (kind: "error" | "info", text: string) => void;
 }
 
 /** One open document: files, original page and result. Remounted per document. */
-export function Review({ summary, summaries, settingsOpen, engine, onRefresh, onPick, onAdd, onToggleSettings, onNotice }: Props) {
+export function Review({ summary, library, settingsOpen, engine, onToggleSettings, onNotice }: Props) {
   const { id } = summary;
   const [doc, setDoc] = useState<Doc | null>(null);
   const [pageNo, setPageNo] = useState(1);
@@ -139,7 +136,7 @@ export function Review({ summary, summaries, settingsOpen, engine, onRefresh, on
       setEdits({});
       setSelected(null);
       setDoc(await api.document(id));
-      await onRefresh();
+      await library.onRefresh();
     } catch (e) {
       fail(errorMessage(e));
     }
@@ -227,7 +224,7 @@ export function Review({ summary, summaries, settingsOpen, engine, onRefresh, on
         </form>
       </dialog>
       <div className="main" data-tab={tab} data-files={filesOpen ? "open" : "closed"}>
-        <FilesColumn summaries={summaries} selectedId={id} openCount={checks.length} open={filesOpen} onToggle={toggleFiles} onPick={onPick} onAdd={onAdd} onNext={next} />
+        <FilesColumn {...library} selectedId={id} openCount={checks.length} open={filesOpen} onToggle={toggleFiles} onNext={next} beforeChange={flush} />
         {page ? (
           <PagePane
             page={page}

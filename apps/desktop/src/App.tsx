@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { tauriEvents } from "./bindings";
 import { Empty } from "./components/Empty";
+import { FilesColumn, type LibraryProps } from "./components/FilesColumn";
 import { Review } from "./components/Review";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { TopBar } from "./components/TopBar";
 import { api, choosePdfs, errorMessage } from "./lib/api";
+import { cssPoint, DEFAULT_FOLDER, folderAt, openDocument } from "./lib/library";
 import { isTyping, unlistenAll } from "./lib/tauri";
 import { useSummaries } from "./lib/useSummaries";
-import type { DocumentId, Settings } from "./types";
+import type { DocumentId, FolderId, Settings } from "./types";
+
+const droppedOn = (position: { x: number; y: number }): FolderId | null => {
+  const { x, y } = cssPoint(position, navigator.userAgent, window.devicePixelRatio);
+  return folderAt(x, y);
+};
 
 interface Notice {
   kind: "error" | "info";
@@ -15,7 +22,10 @@ interface Notice {
 }
 
 export function App() {
-  const [summaries, refresh] = useSummaries();
+  const [summaries, folders, refresh] = useSummaries();
+  const [folder, setFolder] = useState<FolderId>(DEFAULT_FOLDER);
+  const [dropTarget, setDropTarget] = useState<FolderId | null>(null);
+  const focusNext = useRef<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [picked, setPicked] = useState<DocumentId | null>(null);
@@ -28,12 +38,16 @@ export function App() {
     api.settings().then(setSettings, fail);
   }, []);
 
-  const add = async (paths: string[]) => {
+  /** New files go to Default unless they were dropped onto a folder. */
+  const add = async (paths: string[], into: FolderId = DEFAULT_FOLDER) => {
     if (paths.length === 0) return;
     try {
-      const added = await api.addFiles(paths);
+      const added = await api.addFiles(paths, into);
       await refresh();
-      if (added[0]) setPicked(added[0].id);
+      if (added[0]) {
+        setFolder(into);
+        setPicked(added[0].id);
+      }
       setNotice(null);
     } catch (e) {
       fail(e);
@@ -59,10 +73,15 @@ export function App() {
     () =>
       unlistenAll(
         tauriEvents.dragEnter.listen(() => setDragging(true)),
-        tauriEvents.dragLeave.listen(() => setDragging(false)),
+        tauriEvents.dragOver.listen(({ payload }) => setDropTarget(droppedOn(payload.position))),
+        tauriEvents.dragLeave.listen(() => {
+          setDragging(false);
+          setDropTarget(null);
+        }),
         tauriEvents.dragDrop.listen(({ payload }) => {
           setDragging(false);
-          void addRef.current(payload.paths);
+          setDropTarget(null);
+          void addRef.current(payload.paths, droppedOn(payload.position) ?? DEFAULT_FOLDER);
         }),
       ),
     [],
@@ -70,6 +89,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("dialog")) return;
       if (e.key === "Escape") setSettingsOpen(false);
       if (e.key.toLowerCase() === "o" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) void choose();
     };
@@ -77,9 +97,26 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const current = summaries.find((s) => s.id === picked) ?? summaries[0];
+  const current = openDocument(summaries, picked, folder);
   const theme = settings?.theme === "Light" ? "light" : settings?.theme === "Dark" ? "dark" : undefined;
   const toggleSettings = () => setSettingsOpen((o) => !o);
+
+  const library: LibraryProps = {
+    summaries,
+    folders,
+    folder,
+    dropTarget,
+    focusNext,
+    onFolder: (id) => {
+      // Looking into a folder does not change the open document.
+      if (current) setPicked(current.id);
+      setFolder(id);
+    },
+    onPick: setPicked,
+    onAdd: choose,
+    onRefresh: refresh,
+    onError: (text) => setNotice({ kind: "error", text }),
+  };
 
   return (
     <div className="pm" data-theme={theme}>
@@ -95,19 +132,23 @@ export function App() {
           <Review
             key={current.id}
             summary={current}
-            summaries={summaries}
+            library={library}
             settingsOpen={settingsOpen}
             engine={settings?.engine}
-            onRefresh={refresh}
-            onPick={setPicked}
-            onAdd={choose}
             onToggleSettings={toggleSettings}
             onNotice={(kind, text) => setNotice({ kind, text })}
           />
         ) : (
           <>
             <TopBar settingsOpen={settingsOpen} onToggleSettings={toggleSettings} />
-            <Empty onChoose={choose} />
+            {folders.length > 1 ? (
+              <div className="main" data-tab="page">
+                <FilesColumn {...library} selectedId={null} openCount={0} open onToggle={() => {}} />
+                <Empty onChoose={choose} />
+              </div>
+            ) : (
+              <Empty onChoose={choose} />
+            )}
           </>
         )}
         {dragging && <div className="drop" aria-hidden="true">Drop PDFs to add them</div>}

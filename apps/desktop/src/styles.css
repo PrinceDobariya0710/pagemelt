@@ -29,13 +29,27 @@ body{margin:0}
 .files-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 4px 8px 0}
 .pm button.fold{min-width:32px;padding:0}
 .files-list{flex:1;min-height:0;overflow:auto}
+.folders{display:flex;flex-direction:column;flex:none;max-height:30%;overflow:auto;gap:2px;padding:2px}
+.pm button.folder{flex:none;justify-content:space-between;text-align:left;font-weight:400}
+.pm button.folder.on{background:var(--hover);font-weight:600}
+.pm button.folder.target{background:var(--wash);outline:2px dashed var(--hot);outline-offset:-2px}
+.clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.count{color:var(--muted);font:11.5px var(--mono)}
+.list-actions{display:flex;justify-content:space-between;align-items:center;gap:4px;flex:none}
+.files-title{border-top:1px solid var(--line);padding:4px 0 0 12px;font-weight:600}
+.pm input.name{flex:none;width:100%;height:32px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.none{margin:8px 12px;color:var(--muted)}
+.choices{display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow:auto;padding:2px}
+.pm .choices button{flex:none}
+.pm .choices button.clip{display:block}
+.main>.empty{grid-column:2/-1}
 .files-foot{padding:16px 12px 4px;border-top:1px solid var(--line)}
 .page{background:var(--canvas);display:flex;flex-direction:column;overflow:hidden}
 .page>.empty-note{padding:40px 32px}
 .page-body{flex:1;min-height:0;display:flex}
 .page-scroll{flex:1;min-width:0;overflow:auto;padding:24px 32px 40px}
 .md{border-left:1px solid var(--line);padding:24px 20px 24px 8px}
-.pm button.file{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;height:auto;padding:10px 12px;text-align:left;white-space:normal;justify-content:flex-start}
+.pm button.file{touch-action:pan-y;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;height:auto;padding:10px 12px;text-align:left;white-space:normal;justify-content:flex-start}
 .pm button.file>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pm button.file.on{background:var(--hover)}
 .meta{display:flex;align-items:center;gap:6px;font-weight:400;color:var(--muted);font-size:12px}
@@ -132,7 +146,7 @@ body{margin:0}
 .empty{flex:1;min-height:0;background:var(--canvas);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center;padding:32px}
 .empty h1{margin:0 0 8px;font-size:32px;line-height:1.2;font-weight:600;letter-spacing:-.03em}
 .empty p{margin:0;font-size:15px;color:var(--muted)}
-.drop{position:absolute;inset:8px;z-index:4;border:2px dashed var(--hot);border-radius:12px;background:var(--wash);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;color:var(--hot);pointer-events:none}
+.drop{position:absolute;inset:8px;z-index:4;border:2px dashed var(--hot);border-radius:12px;background:color-mix(in srgb,var(--wash) 70%,transparent);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;color:var(--hot);pointer-events:none}
 .banner{display:flex;align-items:center;gap:12px;padding:8px 16px;background:var(--wash);color:var(--ink);border-bottom:1px solid var(--hot)}
 .banner span{flex:1}
 .banner svg{color:var(--hot);flex:none}
