@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type PointerEvent } from "react";
 import { api, errorMessage } from "../lib/api";
-import { DEFAULT_FOLDER, folderAt, inFolder, listStep } from "../lib/library";
+import { between, DEFAULT_FOLDER, folderAt, inFolder, listStep, toggled } from "../lib/library";
 import { pageCells, statusOf } from "../lib/logic";
 import type { DocumentId, DocumentSummary, Folder, FolderId } from "../types";
 import { ChevronIcon, PlusIcon, Status } from "./Icons";
@@ -53,12 +53,19 @@ export function FilesColumn(props: Props) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [dragOver, setDragOver] = useState<FolderId | null>(null);
   const dragged = useRef(false);
+  const [marked, setMarked] = useState<ReadonlySet<DocumentId>>(new Set());
+  /** Where a range starts. */
+  const anchor = useRef<DocumentId | null>(null);
 
   const files = inFolder(summaries, folder);
   const cursorAt = Math.max(0, files.findIndex((s) => s.id === fileCursor));
   const folderStop = folders.some((f) => f.id === folderCursor) ? folderCursor : folder;
   const current = folders.find((f) => f.id === folder);
   const selected = files.find((s) => s.id === selectedId);
+  const order = files.map((s) => s.id);
+  /** The rows marked with Cmd or Shift, in list order; none means just the open document. */
+  const several = files.filter((s) => marked.has(s.id));
+  const marks = new Set(several.map((s) => s.id));
 
   const virtual = useVirtualizer({
     count: files.length,
@@ -104,14 +111,23 @@ export function FilesColumn(props: Props) {
     focusNext.current = folderKey(id);
   };
 
-  const fileTarget = (doc: DocumentSummary): Target => ({ kind: "file", doc });
+  const unmark = () => setMarked(new Set());
+  const select = (ids: Set<DocumentId>, from: DocumentId) => {
+    anchor.current = from;
+    setMarked(ids);
+  };
+  /** What an action on a row applies to: the whole selection when the row is in it. */
+  const rowsFor = (doc: DocumentSummary) => (marks.has(doc.id) ? several : [doc]);
+  const chosen = several.length > 0 ? several : selected ? [selected] : [];
+
+  const fileTarget = (doc: DocumentSummary): Target => ({ kind: "files", docs: rowsFor(doc) });
   const folderTarget = (f: Folder): Target => ({ kind: "folder", folder: f, count: countOf(f.id) });
 
   /** Keys shared by both lists. */
   const rowKeys = (e: KeyboardEvent, target: Target | null) => {
     if (!target) return false;
     const fixed = target.kind === "folder" && target.folder.id === DEFAULT_FOLDER;
-    if (e.key === "F2" && !fixed) startRename(target);
+    if (e.key === "F2" && !fixed && !(target.kind === "files" && target.docs.length > 1)) startRename(target);
     else if ((e.key === "Delete" || e.key === "Backspace") && !fixed) setAsk({ step: "delete", target });
     else if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && !fixed) setAsk({ step: "menu", target, at: below(e.currentTarget as Element) });
     else return false;
@@ -125,7 +141,13 @@ export function FilesColumn(props: Props) {
 
   const onFileKey = (e: KeyboardEvent, at: number, s: DocumentSummary) => {
     const to = listStep(e.key, at, files.length);
-    if (to !== null) focusFile(to);
+    const next = to === null ? undefined : files[to];
+    if (to !== null && next) {
+      const from = (marks.size > 0 ? anchor.current : null) ?? s.id;
+      if (e.shiftKey) select(between(order, from, next.id), from);
+      focusFile(to);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") select(new Set(order), s.id);
+    else if (e.key === "Escape" && marks.size > 0) unmark();
     else if (!rowKeys(e, fileTarget(s))) return;
     handled(e);
   };
@@ -137,8 +159,10 @@ export function FilesColumn(props: Props) {
     handled(e);
   };
 
-  const startRename = (target: Target) =>
-    setEditing(target.kind === "file" ? { kind: "file", id: target.doc.id } : { kind: "folder", id: target.folder.id });
+  const startRename = (target: Target) => {
+    if (target.kind === "folder") setEditing({ kind: "folder", id: target.folder.id });
+    else if (target.docs[0]) setEditing({ kind: "file", id: target.docs[0].id });
+  };
 
   const commit = (name: string | null) => {
     const was = editing;
@@ -154,16 +178,33 @@ export function FilesColumn(props: Props) {
     });
   };
 
-  const transfer = (kind: "move" | "copy", doc: DocumentSummary, to: FolderId) => {
-    // A moved row leaves the list: keep the keyboard on a neighbour.
-    const neighbour = files[cursorAt + 1] ?? files[cursorAt - 1];
+  /** The row nearest the cursor that stays when `docs` leave the list. */
+  const neighbourOf = (docs: DocumentSummary[]) => {
+    const gone = new Set(docs.map((d) => d.id));
+    const stays = (d: DocumentSummary) => !gone.has(d.id);
+    return files.slice(cursorAt).find(stays) ?? files.slice(0, cursorAt).reverse().find(stays);
+  };
+  /**
+   * One command per document: core saves once per command, which is cheap at the sizes a
+   * person selects. A failure stops the rest; the refresh then shows what was done.
+   */
+  const each = (docs: DocumentSummary[], action: (id: DocumentId) => Promise<unknown>) => {
+    unmark();
+    void change(async () => {
+      for (const d of docs) await action(d.id);
+    });
+  };
+  const transfer = (kind: "move" | "copy", docs: DocumentSummary[], to: FolderId) => {
+    // Moved rows leave the list: keep the keyboard on a neighbour.
+    const neighbour = neighbourOf(docs);
     if (kind === "move" && neighbour) focusNext.current = fileKey(neighbour.id);
-    void change(() => (kind === "move" ? api.moveDocument(doc.id, to) : api.copyDocument(doc.id, to)));
+    each(docs, (id) => (kind === "move" ? api.moveDocument(id, to) : api.copyDocument(id, to)));
   };
 
   /** Pointer events rather than HTML drag and drop, which Tauri's file drop disables on Windows. */
   const startDrag = (down: PointerEvent, doc: DocumentSummary) => {
     dragged.current = false;
+    const docs = rowsFor(doc);
     if (down.button !== 0 || down.pointerType === "touch") return;
     const over = (e: globalThis.PointerEvent) => {
       const at = folderAt(e.clientX, e.clientY);
@@ -179,7 +220,7 @@ export function FilesColumn(props: Props) {
       window.removeEventListener("pointercancel", stop);
       setDragOver(null);
       const to = over(e);
-      if (e.type === "pointerup" && dragged.current && to !== null) transfer("move", doc, to);
+      if (e.type === "pointerup" && dragged.current && to !== null) transfer("move", docs, to);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
@@ -212,6 +253,7 @@ export function FilesColumn(props: Props) {
               tabIndex={f.id === folderStop ? 0 : -1}
               onClick={() => {
                 focusFolder(f.id);
+                unmark();
                 onFolder(f.id);
               }}
               onKeyDown={(e) => onFolderKey(e, at, f)}
@@ -234,11 +276,11 @@ export function FilesColumn(props: Props) {
 
       <div className="list-actions files-title">
         <span className="clip">{current?.name}</span>
-        <button type="button" aria-label="File actions" title="Move, copy, rename or delete the open file" disabled={!selected} onClick={(e) => selected && setAsk({ step: "menu", target: fileTarget(selected), at: below(e.currentTarget) })}>⋯</button>
+        <button type="button" aria-label="File actions" title="Move, copy, rename or delete the selected files" disabled={chosen.length === 0} onClick={(e) => setAsk({ step: "menu", target: { kind: "files", docs: chosen }, at: below(e.currentTarget) })}>⋯</button>
       </div>
       <div className="files-list" id="files-list" ref={scroller}>
         {files.length === 0 && <p className="none">No files here. Drop PDFs onto a folder, or drag a file to it.</p>}
-        <div role="listbox" aria-label={`Files in ${current?.name ?? "folder"}`} style={{ height: virtual.getTotalSize(), position: "relative" }}>
+        <div role="listbox" aria-multiselectable="true" aria-label={`Files in ${current?.name ?? "folder"}`} style={{ height: virtual.getTotalSize(), position: "relative" }}>
           {virtual.getVirtualItems().map((row) => {
             const s = files[row.index];
             if (!s) return null;
@@ -252,10 +294,10 @@ export function FilesColumn(props: Props) {
                 key={s.id}
                 type="button"
                 role="option"
-                aria-selected={s.id === selectedId}
+                aria-selected={marks.size > 0 ? marks.has(s.id) : s.id === selectedId}
                 aria-setsize={files.length}
                 aria-posinset={row.index + 1}
-                className={`file${s.id === selectedId ? " on" : ""}`}
+                className={`file${s.id === selectedId ? " on" : ""}${marks.has(s.id) ? " marked" : ""}`}
                 data-key={fileKey(s.id)}
                 tabIndex={row.index === cursorAt ? 0 : -1}
                 onPointerDown={(e) => startDrag(e, s)}
@@ -264,11 +306,21 @@ export function FilesColumn(props: Props) {
                   if (dragged.current && e.detail > 0) return;
                   setFileCursor(s.id);
                   focusNext.current = fileKey(s.id);
-                  onPick(s.id);
+                  // Cmd, Ctrl and Shift only select; the open document stays.
+                  if (e.shiftKey) {
+                    const from = (marks.size > 0 ? anchor.current : selected?.id) ?? s.id;
+                    select(between(order, from, s.id), from);
+                  } else if (e.metaKey || e.ctrlKey) {
+                    select(toggled(marks.size > 0 ? marks : new Set(chosen.map((d) => d.id)), s.id), s.id);
+                  } else {
+                    unmark();
+                    onPick(s.id);
+                  }
                 }}
                 onKeyDown={(e) => onFileKey(e, row.index, s)}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  if (!marks.has(s.id)) unmark();
                   setAsk({ step: "menu", target: fileTarget(s), at: { x: e.clientX, y: e.clientY } });
                 }}
                 style={place}
@@ -297,10 +349,10 @@ export function FilesColumn(props: Props) {
           onClose={() => setAsk(null)}
           onRename={startRename}
           onTransfer={transfer}
-          onDeleteFile={(doc) => {
-            const neighbour = files[cursorAt + 1] ?? files[cursorAt - 1];
+          onDeleteFiles={(docs) => {
+            const neighbour = neighbourOf(docs);
             focusNext.current = neighbour ? fileKey(neighbour.id) : folderKey(folder);
-            void change(() => api.deleteDocument(doc.id));
+            each(docs, api.deleteDocument);
           }}
           onDeleteFolder={(f, contents) => {
             focusFolder(DEFAULT_FOLDER);

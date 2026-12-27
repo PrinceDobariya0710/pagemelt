@@ -15,6 +15,7 @@ export function errorMessage(e: unknown): string {
 export const api = {
   documents: () => commands.documents(),
   addFiles: (paths: string[], folder: FolderId) => commands.addFiles(paths, folder),
+  pasteFiles: () => commands.pasteFiles(),
   folders: () => commands.folders(),
   createFolder: (name: string) => commands.createFolder(name),
   renameFolder: (id: FolderId, name: string) => commands.renameFolder(id, name),

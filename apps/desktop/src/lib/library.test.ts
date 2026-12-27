@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentSummary } from "../types";
-import { cssPoint, inFolder, listStep, openDocument } from "./library";
+import { between, cssPoint, inFolder, listStep, openDocument, toggled } from "./library";
 
 const doc = (id: number, folder: number): DocumentSummary => ({ id, folder, name: `${id}.pdf`, pages: 1, state: { state: "ready" }, check_pages: [], engine: "Auto", edited: false, elapsed_ms: null, failed_pages: 0 });
 
@@ -26,6 +26,21 @@ describe("library lists", () => {
     expect(listStep("Home", 2, 3)).toBe(0);
     expect(listStep("Enter", 0, 3)).toBeNull();
     expect(listStep("ArrowDown", 0, 0)).toBeNull();
+  });
+
+  it("toggles one document in the selection", () => {
+    const one = new Set([1]);
+    expect([...toggled(one, 2)]).toEqual([1, 2]);
+    expect([...toggled(one, 1)]).toEqual([]);
+    expect([...one]).toEqual([1]);
+  });
+
+  it("selects a range either way, and all from end to end", () => {
+    const order = [4, 2, 9, 7];
+    expect([...between(order, 2, 7)]).toEqual([2, 9, 7]);
+    expect([...between(order, 7, 2)]).toEqual([2, 9, 7]);
+    expect([...between(order, 4, 7)]).toEqual(order);
+    expect([...between(order, 99, 9)]).toEqual([9]);
   });
 
   it("scales drop positions on Windows only", () => {

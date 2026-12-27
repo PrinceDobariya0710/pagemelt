@@ -61,6 +61,15 @@ export function App() {
     }
   };
 
+  /** Files copied in Finder or Explorer; nothing happens when there are none. */
+  const paste = async () => {
+    try {
+      await add(await api.pasteFiles());
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const saveSettings = (s: Settings) => {
     setSettings(s);
     api.saveSettings(s).catch(fail);
@@ -92,6 +101,7 @@ export function App() {
       if (e.target instanceof Element && e.target.closest("dialog")) return;
       if (e.key === "Escape") setSettingsOpen(false);
       if (e.key.toLowerCase() === "o" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) void choose();
+      if (e.key.toLowerCase() === "v" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !e.repeat && !isTyping(e.target)) void paste();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

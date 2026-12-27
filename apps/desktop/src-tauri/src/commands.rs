@@ -32,6 +32,24 @@ pub fn add_files(
     backend.add_files(paths.into_iter().map(PathBuf::from).collect(), folder)
 }
 
+/// The files copied in Finder or Explorer; empty when the clipboard holds none.
+/// They are not checked here: `add_files` checks them, as it does dropped files.
+#[tauri::command]
+pub fn paste_files() -> Result<Vec<String>, AppError> {
+    pasted(arboard::Clipboard::new().and_then(|mut c| c.get().file_list()))
+}
+
+fn pasted(found: Result<Vec<PathBuf>, arboard::Error>) -> Result<Vec<String>, AppError> {
+    match found {
+        Ok(paths) => Ok(paths
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()),
+        Err(arboard::Error::ContentNotAvailable) => Ok(vec![]),
+        Err(e) => Err(AppError::Io(e.to_string())),
+    }
+}
+
 #[tauri::command]
 pub fn folders(backend: Shared<'_>) -> Vec<Folder> {
     backend.folders()
@@ -270,6 +288,14 @@ mod tests {
         ] {
             assert!(web_url(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_clipboard_without_files_pastes_nothing() {
+        let none = pasted(Err(arboard::Error::ContentNotAvailable));
+        assert!(none.unwrap().is_empty());
+        assert!(pasted(Err(arboard::Error::ClipboardOccupied)).is_err());
+        assert_eq!(pasted(Ok(vec!["/a b.pdf".into()])).unwrap(), ["/a b.pdf"]);
     }
 
     #[test]

@@ -16,6 +16,20 @@ export function listStep(key: string, at: number, length: number): number | null
   return to === null || length === 0 ? null : Math.min(length - 1, Math.max(0, to));
 }
 
+/** Cmd or Ctrl click: adds one document to the selection, or takes it out. */
+export function toggled(selection: ReadonlySet<DocumentId>, id: DocumentId): Set<DocumentId> {
+  const next = new Set(selection);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** Shift click or arrow: everything from the anchor to `to`, either way round; `to` alone if the anchor has gone. */
+export function between(order: DocumentId[], anchor: DocumentId, to: DocumentId): Set<DocumentId> {
+  const a = order.indexOf(anchor);
+  const b = order.indexOf(to);
+  return new Set(a < 0 || b < 0 ? [to] : order.slice(Math.min(a, b), Math.max(a, b) + 1));
+}
+
 /**
  * Turns the position of a Tauri file drop into CSS pixels. Only Windows reports
  * physical pixels; macOS and GTK already report logical ones, whatever the type says.

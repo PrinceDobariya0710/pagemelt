@@ -9,6 +9,11 @@ export const commands = {
 	/** Every document in the library. Not in the build plan's list; the UI needs it on start and reload. */
 	documents: (options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("documents", undefined, options),
 	addFiles: (paths: string[], folder: FolderId, options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("add_files", { paths, folder }, options),
+	/**
+	 * The files copied in Finder or Explorer; empty when the clipboard holds none.
+	 * They are not checked here: `add_files` checks them, as it does dropped files.
+	 */
+	pasteFiles: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("paste_files", undefined, options),
 	folders: (options?: InvokeOptions) => __TAURI_INVOKE<Folder[]>("folders", undefined, options),
 	createFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Folder>("create_folder", { name }, options),
 	renameFolder: (id: FolderId, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_folder", { id, name }, options),
