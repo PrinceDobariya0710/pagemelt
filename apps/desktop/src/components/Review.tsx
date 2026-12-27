@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, errorMessage } from "../lib/api";
 import { blockKey, documentMarkdown, pageTotal, PDF_PAGE_TOKENS, shortCount, tokenSavings, engineLabel, estimateTokens, jumpTarget, checkPosition, stepTarget, openChecks, pageTexts, placesWith, serialQueue, type Edits } from "../lib/logic";
+import { ONE_PANE, paneLayout, type Widths } from "../lib/panes";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
-import { useStoredFlag } from "../lib/useStoredFlag";
+import { useStoredFlag, useStoredNumber } from "../lib/useStoredFlag";
 import type { BlockId, Doc, DocumentSummary, EngineChoice } from "../types";
 import { ConversionSummary } from "./ConversionSummary";
 import { CurrencyNotice } from "./CurrencyNotice";
 import { FilesColumn, type LibraryProps } from "./FilesColumn";
+import { ChevronIcon } from "./Icons";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
 import { ResultPane, type View } from "./ResultPane";
+import { Splitter } from "./Splitter";
 import { Thumbnails } from "./Thumbnails";
 import { TopBar } from "./TopBar";
 
@@ -48,6 +51,46 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   const confirming = useRef(false);
   const [filesOpen, setFilesOpen] = useStoredFlag("pagemelt.files", true);
   const [thumbs, setThumbs] = useStoredFlag("pagemelt.thumbnails", true);
+  const [pageOn, setPageOn] = useStoredFlag("pagemelt.page", true);
+  const [resultOn, setResultOn] = useStoredFlag("pagemelt.result", true);
+  const [filesWidth, setFilesWidth] = useStoredNumber("pagemelt.files.width");
+  const [pageWidth, setPageWidth] = useStoredNumber("pagemelt.page.width");
+  const main = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
+    if (main.current) observer.observe(main.current);
+    return () => observer.disconnect();
+  }, []);
+  // The one-pane layout has tabs instead, so nothing counts as hidden there.
+  const narrow = width <= ONE_PANE;
+  const resultShown = narrow || resultOn;
+  // Storage saying both are hidden still shows the page.
+  const pageShown = narrow || pageOn || !resultOn;
+  const shownPanes = { files: filesOpen, page: pageShown, result: resultShown };
+  const want: Widths = { files: filesWidth, page: pageWidth };
+  const panes = paneLayout(width, want, shownPanes);
+  const preview = (w: Partial<Widths>) => main.current?.style.setProperty("--cols", paneLayout(width, { ...want, ...w }, shownPanes).columns);
+  /** Keeps a dragged width. The style is set too, as React skips a value it thinks unchanged. */
+  const keep = (w: Partial<Widths>) => {
+    preview(w);
+    if (w.files !== undefined) setFilesWidth(w.files);
+    if (w.page !== undefined) setPageWidth(w.page);
+  };
+  // Focus would be lost with the button pressed, so it moves to the one that undoes it.
+  const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus());
+  const togglePage = () => {
+    if (narrow) return;
+    setPageOn(!pageShown);
+    if (pageShown && !resultShown) setResultOn(true);
+    focusSoon(pageShown ? "show-page" : "hide-page");
+  };
+  const toggleResult = () => {
+    if (narrow) return;
+    setResultOn(!resultShown);
+    if (resultShown && !pageShown) setPageOn(true);
+    focusSoon(resultShown ? "show-result" : "hide-result");
+  };
   const [image, setImage] = useState<{ page: number; url: string | null }>({ page: 0, url: null });
   const editor = useRef<EditorHandle>(null);
   const copiedTimer = useRef(0);
@@ -138,6 +181,8 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
     setReveal((r) => r + 1);
     setView("md");
     setTab("md");
+    // The check card lives in the result.
+    setResultOn(true);
     const { at, total } = checkPosition(from, target);
     setAnnounced(`${said}${at ? `Check ${at} of ${total}` : "Block"}, page ${target.page}`);
   };
@@ -245,8 +290,10 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
   const first = () => void jump("1");
   const last = () => void jump(String(pageCount));
   const toggleFiles = () => setFilesOpen(!filesOpen);
-  const keys = useRef({ next, previous, confirm, exportDoc, turn, first, last, toggleFiles, hasCheck: check !== null });
-  keys.current = { next, previous, confirm, exportDoc, turn, first, last, toggleFiles, hasCheck: check !== null };
+  // Enter must not confirm a check whose card is hidden.
+  const current = { next, previous, confirm, exportDoc, turn, first, last, toggleFiles, togglePage, toggleResult, showResult: () => setResultOn(true), hasCheck: check !== null && resultShown };
+  const keys = useRef(current);
+  keys.current = current;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The confirmation dialog owns the keyboard while it is open.
@@ -256,7 +303,10 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
       if (mod && e.key.toLowerCase() === "e") return e.preventDefault(), void k.exportDoc();
       // CodeMirror uses Ctrl+B for the cursor on macOS and marks it handled.
       if (mod && e.key.toLowerCase() === "b" && !e.defaultPrevented) return e.preventDefault(), k.toggleFiles();
-      if (mod && e.key.toLowerCase() === "f") return e.preventDefault(), setView("md"), setTab("md"), void window.setTimeout(() => editor.current?.openSearch());
+      // By code: with Shift, e.key is "!" or "@" and varies by keyboard.
+      if (mod && e.shiftKey && !e.repeat && e.code === "Digit1") return e.preventDefault(), k.togglePage();
+      if (mod && e.shiftKey && !e.repeat && e.code === "Digit2") return e.preventDefault(), k.toggleResult();
+      if (mod && e.key.toLowerCase() === "f") return e.preventDefault(), k.showResult(), setView("md"), setTab("md"), void window.setTimeout(() => editor.current?.openSearch());
       if (mod || e.altKey || isTyping(e.target)) return;
       const onControl = e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName);
       if (e.key.toLowerCase() === "n") return e.shiftKey ? k.previous() : k.next();
@@ -294,8 +344,17 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
           <button type="button" className="solid" onClick={() => { ask.current?.close(); void rerun(); }}>Convert again</button>
         </form>
       </dialog>
-      <div className="main" data-tab={tab} data-files={filesOpen ? "open" : "closed"}>
+      <div
+        ref={main}
+        className="main review"
+        data-tab={tab}
+        data-files={filesOpen ? "open" : "closed"}
+        data-page={pageShown ? "open" : "hidden"}
+        data-result={resultShown ? "open" : "hidden"}
+        style={{ "--cols": panes.columns } as CSSProperties}
+      >
         <FilesColumn {...library} selectedId={id} openCount={checks.length} open={filesOpen} onToggle={toggleFiles} onNext={next} beforeChange={flush} />
+        {filesOpen && <Splitter className="split-files" label="Resize files" controls="files-pane" range={panes.files} onDrag={(files) => preview({ files })} onWidth={(files) => keep({ files })} />}
         {page ? (
           <PagePane
             page={page}
@@ -311,11 +370,21 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
             onJump={jump}
             thumbs={thumbs}
             onThumbs={setThumbs}
+            onHide={togglePage}
             thumbnails={doc ? <Thumbnails key={id} documentId={id} pages={doc.pages} current={at} onPick={setPageNo} /> : null}
           />
         ) : (
-          <Waiting name="Original page" summary={summary} className="page" />
+          <Waiting name="Original page" summary={summary} id="page-pane" className="page" />
         )}
+        {!pageShown && (
+          <div className="rail rail-page">
+            <button id="show-page" type="button" className="outline fold" onClick={togglePage} aria-expanded={false} aria-controls="page-pane" aria-keyshortcuts="Control+Shift+1 Meta+Shift+1" title="Show original page (Ctrl or Cmd+Shift+1)">
+              <ChevronIcon />
+              <span>Show page</span>
+            </button>
+          </div>
+        )}
+        {pageShown && resultShown && <Splitter className="split-page" label="Resize original page and Markdown" controls="page-pane" range={panes.page} onDrag={(page) => preview({ page })} onWidth={(page) => keep({ page })} />}
         {page ? (
           <ResultPane
             page={page}
@@ -332,9 +401,18 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
             check={check && { ...check, position: where?.at ? `Check ${position}` : null }}
             onConfirm={confirm}
             editor={editor}
+            onHide={toggleResult}
           />
         ) : (
-          <Waiting name="Result" summary={summary} className="md" />
+          <Waiting name="Result" summary={summary} id="result-pane" className="md" />
+        )}
+        {!resultShown && (
+          <div className="rail rail-md">
+            <button id="show-result" type="button" className="outline fold" onClick={toggleResult} aria-expanded={false} aria-controls="result-pane" aria-keyshortcuts="Control+Shift+2 Meta+Shift+2" title="Show Markdown (Ctrl or Cmd+Shift+2)">
+              <ChevronIcon />
+              <span>Show Markdown</span>
+            </button>
+          </div>
         )}
       </div>
       <footer className="foot">
@@ -356,10 +434,10 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
 }
 
 /** Shown while no page of this document is ready yet, or when it failed before page 1. */
-function Waiting({ name, summary, className }: { name: string; summary: DocumentSummary; className: string }) {
+function Waiting({ name, summary, id, className }: { name: string; summary: DocumentSummary; id: string; className: string }) {
   const s = summary.state;
   return (
-    <section className={`pane ${className}`} aria-label={name}>
+    <section id={id} className={`pane ${className}`} aria-label={name}>
       <p className="empty-note" style={{ marginLeft: 0 }}>
         {s.state === "failed" ? `This file could not be converted: ${s.reason}` : "Waiting for the first page."}
       </p>

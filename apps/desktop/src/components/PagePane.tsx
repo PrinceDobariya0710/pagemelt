@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { boxStyle } from "../lib/logic";
 import type { BlockKind, Page } from "../types";
+import { ChevronIcon } from "./Icons";
 
 const TAG: Record<BlockKind["type"], string> = {
   heading: "Heading",
@@ -32,10 +33,11 @@ interface Props {
   thumbs: boolean;
   onThumbs: (on: boolean) => void;
   thumbnails: ReactNode;
+  onHide: () => void;
 }
 
 /** The original page, with a box over each block. Hover or click selects its Markdown. */
-export function PagePane({ page, pageCount, imageUrl, selected, layout, reveal, onLayout, onSelect, onPrev, onNext, onJump, thumbs, onThumbs, thumbnails }: Props) {
+export function PagePane({ page, pageCount, imageUrl, selected, layout, reveal, onLayout, onSelect, onPrev, onNext, onJump, thumbs, onThumbs, thumbnails, onHide }: Props) {
   // Set through the ref, not by remounting, so the field keeps focus after a jump.
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -53,7 +55,7 @@ export function PagePane({ page, pageCount, imageUrl, selected, layout, reveal, 
   }, [reveal]);
   const flagged = new Set(page.checks.map((c) => c.block.index));
   return (
-    <section className="pane page" aria-label="Original page">
+    <section id="page-pane" className="pane page" aria-label="Original page">
       <div className="page-bar" role="toolbar" aria-label="Page">
         <button type="button" className="outline" onClick={onPrev} disabled={!onPrev} aria-keyshortcuts="ArrowLeft PageUp Home" title="Previous page (Left, Page Up; Home for the first)">&#8249; Prev</button>
         <form
@@ -75,6 +77,9 @@ export function PagePane({ page, pageCount, imageUrl, selected, layout, reveal, 
         <span style={{ flex: 1 }} />
         <button type="button" className="outline" onClick={() => onThumbs(!thumbs)} aria-expanded={thumbs}>{thumbs ? "Hide" : "Show"} thumbnails</button>
         <button type="button" className="outline" onClick={() => onLayout(!layout)} aria-pressed={layout}>Show layout</button>
+        <button id="hide-page" type="button" className="outline fold" onClick={onHide} aria-label="Hide original page" aria-expanded={true} aria-controls="page-pane" aria-keyshortcuts="Control+Shift+1 Meta+Shift+1" title="Hide original page (Ctrl or Cmd+Shift+1)">
+          <ChevronIcon />
+        </button>
       </div>
       <div className="page-body">
         {thumbs && thumbnails}

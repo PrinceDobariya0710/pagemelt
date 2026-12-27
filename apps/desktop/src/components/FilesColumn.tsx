@@ -228,7 +228,7 @@ export function FilesColumn(props: Props) {
   };
 
   return (
-    <nav ref={nav} className={`pane files${open ? "" : " closed"}`} aria-label="Files">
+    <nav ref={nav} id="files-pane" className={`pane files${open ? "" : " closed"}`} aria-label="Files">
       <div className="files-head">
         <button type="button" className="fold" onClick={onToggle} aria-expanded={open} aria-controls="files-list" aria-label={open ? "Hide files" : "Show files"} aria-keyshortcuts="Control+B Meta+B" title={`${open ? "Hide" : "Show"} files (Ctrl or Cmd+B)`}>
           <ChevronIcon />

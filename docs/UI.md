@@ -44,6 +44,7 @@ The empty screen shows a melting-page icon, “Drop a PDF to begin”, a note th
 ### Smaller windows
 
 - At 1100px or less, the file column narrows to 208px and Copy is hidden.
+- Above 720px the lines between panes can be dragged (or moved with the arrow keys; double-click resets), and the original page (Ctrl or Cmd+Shift+1) and the result (Ctrl or Cmd+Shift+2) can each be hidden, never both. Widths and hidden panes are remembered.
 - At 720px or less, one pane shows at a time, with Files, Page and Markdown tabs at the bottom. Buttons grow to 44px.
 
 ## Visual style

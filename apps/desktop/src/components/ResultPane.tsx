@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, type Ref } from "react";
 import { pageMarkdown } from "../lib/logic";
 import type { Page } from "../types";
 import { CheckCard } from "./CheckCard";
+import { ChevronIcon } from "./Icons";
 import { MarkdownEditor, type EditorHandle } from "./MarkdownEditor";
 
 // Loaded on first use: the Markdown renderer is the largest part of the bundle.
@@ -29,9 +30,10 @@ interface Props {
   check: { index: number; position: string | null } | null;
   onConfirm: () => void;
   editor: Ref<EditorHandle>;
+  onHide: () => void;
 }
 
-export function ResultPane({ page, texts, total, view, onView, selected, reveal, onReveal, onSelect, onEdit, imageUrl, check, onConfirm, editor }: Props) {
+export function ResultPane({ page, texts, total, view, onView, selected, reveal, onReveal, onSelect, onEdit, imageUrl, check, onConfirm, editor, onHide }: Props) {
   const preview = useMemo(() => pageMarkdown(page.number, total, texts), [page.number, total, texts]);
   const json = useMemo(
     () =>
@@ -53,9 +55,14 @@ export function ResultPane({ page, texts, total, view, onView, selected, reveal,
   const checked = check ? page.blocks[check.index] : undefined;
 
   return (
-    <section className="pane md" aria-label="Result">
-      <div className="seg" role="group" aria-label="Result view">
-        {VIEWS.map(([v, label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}>{label}</button>)}
+    <section id="result-pane" className="pane md" aria-label="Result">
+      <div className="md-bar">
+        <div className="seg" role="group" aria-label="Result view">
+          {VIEWS.map(([v, label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}>{label}</button>)}
+        </div>
+        <button id="hide-result" type="button" className="outline fold" onClick={onHide} aria-label="Hide Markdown" aria-expanded={true} aria-controls="result-pane" aria-keyshortcuts="Control+Shift+2 Meta+Shift+2" title="Hide Markdown (Ctrl or Cmd+Shift+2)">
+          <ChevronIcon />
+        </button>
       </div>
       {view === "preview" && (
         <Suspense fallback={null}><Preview markdown={preview} /></Suspense>
