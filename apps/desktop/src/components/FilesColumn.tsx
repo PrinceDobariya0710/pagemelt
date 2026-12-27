@@ -336,7 +336,7 @@ export function FilesColumn(props: Props) {
       {onNext && (
         <div className="files-foot">
           <div style={{ fontWeight: 600, marginBottom: 8, color: openCount > 0 ? "var(--hot)" : undefined }}>
-            {openCount > 0 ? `${openCount} ${openCount === 1 ? "number" : "numbers"} to check` : "Nothing left to check"}
+            {openCount > 0 ? `${openCount} ${openCount === 1 ? "place" : "places"} to check` : "Nothing left to check"}
           </div>
           <button type="button" className="outline" onClick={onNext} style={{ width: "100%" }}>{openCount > 0 ? "Show me" : "Browse blocks"}</button>
         </div>

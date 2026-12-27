@@ -180,6 +180,14 @@ impl DocState {
             .filter(|c| !self.confirmed.contains(&c.block))
     }
 
+    /// Blocks with an open check. A block with two reasons counts once, as review shows it.
+    fn open_blocks(&self) -> usize {
+        self.open_checks()
+            .map(|c| c.block)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
     fn has_block(&self, block: BlockId) -> bool {
         self.pages
             .get(&block.page)
@@ -459,7 +467,7 @@ impl Library {
             }
             doc.confirmed.insert(block);
             if matches!(doc.state, JobState::Check { .. }) {
-                doc.state = JobState::finished(doc.open_checks().count());
+                doc.state = JobState::finished(doc.open_blocks());
             }
             doc.state.clone()
         };
@@ -1154,7 +1162,7 @@ fn final_state(shared: &Shared, id: DocumentId) -> JobState {
             reason: reason.clone(),
         };
     }
-    JobState::finished(doc.open_checks().count())
+    JobState::finished(doc.open_blocks())
 }
 
 /// 0 when the system cannot be read: the cap is then not enforced, never a false kill.
@@ -1201,7 +1209,40 @@ fn resident_bytes(system: &mut Option<System>, pid: Pid) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::{CheckReason, PageSource};
     use std::io::Cursor;
+
+    #[test]
+    fn a_block_with_two_reasons_is_one_place_to_check() {
+        let number = PageNumber::new(1).unwrap();
+        let block = |index| BlockId {
+            page: number,
+            index,
+        };
+        let check = |index, reason| Check {
+            block: block(index),
+            reason,
+        };
+        let mut doc = DocState::new("a.pdf".into(), ConvertOptions::default());
+        doc.pages.insert(
+            number,
+            Page {
+                number,
+                width_pt: 612.0,
+                height_pt: 792.0,
+                source: PageSource::TextLayer,
+                blocks: vec![],
+                checks: vec![
+                    check(0, CheckReason::CurrencyGlyph),
+                    check(0, CheckReason::GarbledText),
+                    check(1, CheckReason::GarbledText),
+                ],
+            },
+        );
+        assert_eq!(doc.open_blocks(), 2);
+        doc.confirmed.insert(block(0));
+        assert_eq!(doc.open_blocks(), 1);
+    }
 
     #[test]
     fn page_events_must_move_forward_and_stay_in_range() {

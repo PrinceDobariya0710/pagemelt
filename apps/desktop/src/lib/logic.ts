@@ -194,7 +194,7 @@ export function statusOf(state: JobState): { word: string; icon: StatusIcon } {
     case "converting":
       return { word: `Converting page ${Math.min(state.done + 1, state.total)} of ${state.total}`, icon: "converting" };
     case "check":
-      return { word: `Check ${state.count} ${state.count === 1 ? "number" : "numbers"}`, icon: "check" };
+      return { word: `Check ${state.count} ${state.count === 1 ? "place" : "places"}`, icon: "check" };
     case "ready":
       return { word: "Ready", icon: "ready" };
     case "failed":
