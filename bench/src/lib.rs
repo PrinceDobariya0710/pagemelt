@@ -5,4 +5,4 @@
 
 #![forbid(unsafe_code)]
 
-pub mod olmocr_table;
+pub mod olmocr;
