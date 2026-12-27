@@ -129,6 +129,7 @@ body{margin:0}
 .foot{display:flex;align-items:center;gap:24px;height:32px;padding:0 16px;border-top:1px solid var(--line);font:11.5px var(--mono);color:var(--muted);flex:none;white-space:nowrap;overflow:hidden}
 .dotok{width:6px;height:6px;border-radius:50%;background:var(--ok)}
 .tabs{display:none}
+.pm select.engine-pick{height:32px;max-width:200px;padding:0 8px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .ask{width:min(400px,calc(100vw - 32px));color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px #0003;padding:16px}
 .ask::backdrop{background:#0006}
 .ask.menu{position:fixed;margin:0;inset:auto;width:220px;padding:6px;border-radius:10px;box-shadow:0 8px 24px #0004}

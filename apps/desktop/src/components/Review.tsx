@@ -23,12 +23,13 @@ interface Props {
   settingsOpen: boolean;
   /** The engine chosen in Settings, once they are loaded. */
   engine?: EngineChoice;
+  onEngine: (engine: EngineChoice) => void;
   onToggleSettings: () => void;
   onNotice: (kind: "error" | "info", text: string) => void;
 }
 
 /** One open document: files, original page and result. Remounted per document. */
-export function Review({ summary, library, settingsOpen, engine, onToggleSettings, onNotice }: Props) {
+export function Review({ summary, library, settingsOpen, engine, onEngine, onToggleSettings, onNotice }: Props) {
   const { id } = summary;
   const [doc, setDoc] = useState<Doc | null>(null);
   const [pageNo, setPageNo] = useState(1);
@@ -209,7 +210,7 @@ export function Review({ summary, library, settingsOpen, engine, onToggleSetting
 
   return (
     <>
-      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} />
+      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} engine={engine} onEngine={onEngine} />
       {engine && engine !== summary.engine && (
         <div className="banner" role="status">
           <span>Engine changed — Convert again to use {engineLabel(engine)}</span>

@@ -9,7 +9,7 @@ import { api, choosePdfs, errorMessage } from "./lib/api";
 import { cssPoint, DEFAULT_FOLDER, folderAt, openDocument } from "./lib/library";
 import { isTyping, unlistenAll } from "./lib/tauri";
 import { useSummaries } from "./lib/useSummaries";
-import type { DocumentId, FolderId, Settings } from "./types";
+import type { DocumentId, EngineChoice, FolderId, Settings } from "./types";
 
 const droppedOn = (position: { x: number; y: number }): FolderId | null => {
   const { x, y } = cssPoint(position, navigator.userAgent, window.devicePixelRatio);
@@ -100,6 +100,14 @@ export function App() {
   const current = openDocument(summaries, picked, folder);
   const theme = settings?.theme === "Light" ? "light" : settings?.theme === "Dark" ? "dark" : undefined;
   const toggleSettings = () => setSettingsOpen((o) => !o);
+  /** The top bar's picker; Indra without its models opens Settings, where they download. */
+  const chooseEngine = (engine: EngineChoice) => {
+    if (!settings) return;
+    saveSettings({ ...settings, engine });
+    if (engine === "Indra" || engine === "IndraTiny") {
+      api.indraStatus(engine).then((s) => !s.installed && setSettingsOpen(true), fail);
+    }
+  };
 
   const library: LibraryProps = {
     summaries,
@@ -135,12 +143,13 @@ export function App() {
             library={library}
             settingsOpen={settingsOpen}
             engine={settings?.engine}
+            onEngine={chooseEngine}
             onToggleSettings={toggleSettings}
             onNotice={(kind, text) => setNotice({ kind, text })}
           />
         ) : (
           <>
-            <TopBar settingsOpen={settingsOpen} onToggleSettings={toggleSettings} />
+            <TopBar settingsOpen={settingsOpen} onToggleSettings={toggleSettings} engine={settings?.engine} onEngine={chooseEngine} />
             {folders.length > 1 ? (
               <div className="main" data-tab="page">
                 <FilesColumn {...library} selectedId={null} openCount={0} open onToggle={() => {}} />

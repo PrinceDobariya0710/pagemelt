@@ -1,3 +1,5 @@
+import { ENGINES } from "../lib/logic";
+import type { EngineChoice } from "../types";
 import { Logo, SettingsIcon } from "./Icons";
 
 interface Props {
@@ -9,18 +11,40 @@ interface Props {
   onCopy?: () => void;
   onExport?: () => void;
   onToggleSettings: () => void;
+  /** The engine chosen in Settings, once loaded; the picker is the same setting. */
+  engine?: EngineChoice;
+  onEngine?: (engine: EngineChoice) => void;
 }
 
-export function TopBar({ fileName, copied, settingsOpen, onNext, onRerun, onCopy, onExport, onToggleSettings }: Props) {
+function EnginePicker({ engine, onEngine }: { engine: EngineChoice; onEngine: (e: EngineChoice) => void }) {
+  return (
+    <select
+      className="engine-pick"
+      aria-label="Engine"
+      title="Engine for new conversions; use Convert again to apply it to this document"
+      value={engine}
+      onChange={(e) => onEngine(ENGINES.find(([v]) => v === e.target.value)?.[0] ?? "Auto")}
+    >
+      {ENGINES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>
+  );
+}
+
+export function TopBar({ fileName, copied, settingsOpen, onNext, onRerun, onCopy, onExport, onToggleSettings, engine, onEngine }: Props) {
+  const picker = engine && onEngine ? <EnginePicker engine={engine} onEngine={onEngine} /> : null;
   return (
     <header className="top">
       <div className="brand desk"><Logo />Pagemelt</div>
       {fileName === undefined ? (
-        <span style={{ flex: 1 }} />
+        <>
+          <span style={{ flex: 1 }} />
+          {picker}
+        </>
       ) : (
         <>
           <span className="fname" title={fileName}>{fileName}</span>
           <button type="button" onClick={onNext} aria-keyshortcuts="N" title="Next to check (N)">Next to check</button>
+          {picker}
           <button type="button" className="outline" onClick={onRerun} title="Convert this document again with the engine chosen in Settings">Convert again</button>
           <button type="button" className="outline wide" onClick={onCopy} title="Copy the Markdown">{copied ? "Copied" : "Copy"}</button>
           <button type="button" className="solid" onClick={onExport} aria-keyshortcuts="Control+E Meta+E" title="Export as Markdown, or JSON from the JSON view (Ctrl or Cmd+E)">Export</button>
