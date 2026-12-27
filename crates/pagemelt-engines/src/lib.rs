@@ -10,7 +10,7 @@ mod text_blocks;
 
 use std::path::Path;
 
-use pagemelt_core::engine::{EngineError, OcrEngine, PdfReader};
+use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 
 /// Opens a PDF for reading (text layer and rendering). The text layer of the
 /// whole document is parsed once here.
@@ -29,4 +29,22 @@ pub fn open_pdf(path: &Path) -> Result<Box<dyn PdfReader>, EngineError> {
 /// [`EngineError::Ocr`] when a model file is missing or fails to load.
 pub fn load_ocr(models: &Path) -> Result<Box<dyn OcrEngine>, EngineError> {
     Ok(Box::new(structure_ocr::StructureOcr::load(models)?))
+}
+
+/// Writes `page` as a PNG, through a temporary file so no one reads half an image.
+///
+/// # Errors
+/// [`EngineError::Image`].
+pub fn save_png(page: &PageImage, out: &Path) -> Result<(), EngineError> {
+    let temp = out.with_extension(format!("{}.tmp", std::process::id()));
+    image::save_buffer_with_format(
+        &temp,
+        &page.rgb,
+        page.width,
+        page.height,
+        image::ExtendedColorType::Rgb8,
+        image::ImageFormat::Png,
+    )
+    .map_err(|e| EngineError::Image(e.to_string()))?;
+    std::fs::rename(&temp, out).map_err(|e| EngineError::Image(e.to_string()))
 }

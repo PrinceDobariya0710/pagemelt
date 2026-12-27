@@ -3,8 +3,8 @@
 //!
 //! The fake document has 3 text-layer pages. The chosen misbehaviour happens at
 //! page 2 and only there. `PAGEMELT_FAKE_LOG` (a file) gets one line per
-//! worker start with its pid; `PAGEMELT_FAKE_CHILD` gets the pid of a
-//! `PAGEMELT_FAKE_ONCE` (a file) limits the misbehaviour to the first time.
+//! worker start with its pid; `PAGEMELT_FAKE_ONCE` (a file) limits the
+//! misbehaviour to the first time.
 //! `PAGEMELT_FAKE_CHILD` gets the pid of a
 //! grandchild that `hang_with_child` leaves running.
 
@@ -116,7 +116,11 @@ impl PdfReader for FakeReader {
         })
     }
     fn render(&self, _: PageNumber, _: f32) -> Result<PageImage, EngineError> {
-        Err(EngineError::Pdf("fake pages are never rendered".into()))
+        Ok(PageImage {
+            width: 2,
+            height: 2,
+            rgb: vec![255; 12],
+        })
     }
 }
 

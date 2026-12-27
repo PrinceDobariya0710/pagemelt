@@ -2,19 +2,22 @@
 
 mod backend;
 mod commands;
-mod fixture;
+mod library_backend;
 mod model;
 mod navigation;
+mod settings;
 mod throttle;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 use crate::backend::Backend;
+use crate::library_backend::LibraryBackend;
 use crate::model::JobProgress;
+use crate::settings::SettingsStore;
 use crate::throttle::Throttle;
 
 fn specta_builder() -> Builder<tauri::Wry> {
@@ -57,19 +60,29 @@ pub fn run() {
                 }
             });
             let paths = app.path();
-            let backend: Arc<dyn Backend> = fixture::FixtureBackend::start(
+            let backend: Arc<dyn Backend> = Arc::new(LibraryBackend::start(
+                library_backend::config(&paths.resource_dir()?)?,
                 paths.app_cache_dir()?,
-                paths.app_config_dir()?,
-                paths.home_dir()?,
+                SettingsStore::load(&paths.app_config_dir()?, &paths.home_dir()?),
                 sink,
-            );
+            ));
             app.manage(backend);
             Ok(())
         })
-        .run(tauri::generate_context!());
-    if let Err(e) = result {
-        eprintln!("pagemelt failed to start: {e}");
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|app, event| {
+            // The process exits without dropping state, so stop the workers here.
+            if let RunEvent::Exit = event
+                && let Some(backend) = app.try_state::<Arc<dyn Backend>>()
+            {
+                backend.shutdown();
+            }
+        }),
+        Err(e) => {
+            eprintln!("pagemelt failed to start: {e}");
+            std::process::exit(1);
+        }
     }
 }
 

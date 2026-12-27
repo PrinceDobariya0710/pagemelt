@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pagemelt_core::document::{DocumentId, JobState};
+use pagemelt_core::document::{BlockId, DocumentId, JobState, PageNumber};
 use pagemelt_core::limits;
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
 
@@ -244,4 +244,124 @@ fn queue_is_bounded_and_waiting_documents_can_be_cancelled() {
         })
     );
     r.lib.add("a.pdf").unwrap();
+}
+
+fn block(page: u32, index: u32) -> BlockId {
+    BlockId {
+        page: PageNumber::new(page).unwrap(),
+        index,
+    }
+}
+
+#[test]
+fn fixes_show_in_the_view_and_leave_the_engine_output_alone() {
+    let r = rig("fix", "ok", |_| {});
+    let id = r.lib.add("a.pdf").unwrap();
+    wait_done(&r.lib, id);
+    r.lib.save_fix(id, block(2, 0), "fixed".into()).unwrap();
+    assert_eq!(r.lib.view(id).unwrap().pages[1].blocks[0].markdown, "fixed");
+    assert_ne!(
+        r.lib.document(id).unwrap().pages[1].blocks[0].markdown,
+        "fixed"
+    );
+    assert!(matches!(
+        r.lib.save_fix(id, block(2, 9), "x".into()),
+        Err(LibraryError::UnknownBlock(_))
+    ));
+    assert!(matches!(
+        r.lib.save_fix(DocumentId(0), block(1, 0), "x".into()),
+        Err(LibraryError::UnknownDocument(_))
+    ));
+}
+
+#[test]
+fn confirming_reports_the_state_again() {
+    let r = rig("confirm", "ok", |_| {});
+    let id = r.lib.add("a.pdf").unwrap();
+    wait_done(&r.lib, id);
+    r.events.lock().unwrap().clear();
+    r.lib.confirm_check(id, block(1, 0)).unwrap();
+    assert_eq!(
+        *r.events.lock().unwrap(),
+        vec![LibraryEvent::State {
+            id,
+            state: JobState::Ready
+        }]
+    );
+    assert!(matches!(
+        r.lib.confirm_check(id, block(9, 0)),
+        Err(LibraryError::UnknownBlock(_))
+    ));
+}
+
+#[test]
+fn progress_is_reported_after_every_page() {
+    let r = rig("progress", "ok", |_| {});
+    let id = r.lib.add("a.pdf").unwrap();
+    wait_done(&r.lib, id);
+    let done: Vec<u32> = r
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            LibraryEvent::State {
+                state: JobState::Converting { done, total: 3 },
+                ..
+            } => Some(*done),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(done, vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn files_are_queued_all_or_none() {
+    let r = rig("all", "ok", |_| {});
+    let good = r.dir.join("good.pdf");
+    let bad = r.dir.join("bad.pdf");
+    std::fs::write(&good, "%PDF-1.7\n").unwrap();
+    std::fs::write(&bad, "not one").unwrap();
+    let refused = r.lib.add_all(vec![good.clone(), bad]);
+    assert!(matches!(refused, Err(LibraryError::NotAPdf(name)) if name == "bad.pdf"));
+    assert!(r.lib.add_all(vec![r.dir.join("missing.pdf")]).is_err());
+    assert!(r.lib.overview().is_empty());
+    let ids = r.lib.add_all(vec![good.clone(), good]).unwrap();
+    wait_done(&r.lib, ids[1]);
+    let rows = r.lib.overview();
+    assert_eq!(rows.iter().map(|d| d.id).collect::<Vec<_>>(), ids);
+    assert_eq!(rows[0].pages, 3);
+}
+
+#[test]
+fn page_image_is_rendered_once_and_then_cached() {
+    let r = rig("render", "ok", |_| {});
+    r.lib.pause();
+    let id = r.lib.add("a.pdf").unwrap();
+    let one = PageNumber::new(1).unwrap();
+    let png = r.lib.page_image(id, one, &r.dir).unwrap();
+    assert_eq!(png, r.dir.join("pages").join(format!("{}-1.png", id.0)));
+    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+    assert_eq!(r.lib.page_image(id, one, &r.dir).unwrap(), png);
+    assert_eq!(pids(&r).len(), 1, "the cached file needed no worker");
+}
+
+#[test]
+fn a_render_that_crashes_or_bloats_is_an_error_not_a_hang() {
+    for mode in ["crash", "garbage", "bloat"] {
+        let r = rig(&format!("render-{mode}"), mode, |c| {
+            c.page_timeout = Duration::from_secs(30);
+            c.max_worker_bytes = 100 * 1024 * 1024;
+        });
+        r.lib.pause();
+        let id = r.lib.add("a.pdf").unwrap();
+        let two = PageNumber::new(2).unwrap();
+        assert!(
+            matches!(
+                r.lib.page_image(id, two, &r.dir),
+                Err(LibraryError::Render { .. })
+            ),
+            "{mode}"
+        );
+    }
 }

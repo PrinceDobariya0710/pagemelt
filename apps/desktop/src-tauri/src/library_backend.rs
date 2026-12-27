@@ -1,0 +1,178 @@
+//! The real [`Backend`]: a thin shell over `pagemelt_core::supervisor::Library`,
+//! which converts and renders in worker processes.
+
+use std::path::{Path, PathBuf};
+
+use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
+use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
+
+use crate::backend::{Backend, ProgressSink};
+use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
+use crate::settings::SettingsStore;
+
+/// Where the worker and the OCR models are.
+///
+/// The worker sits next to this program: cargo builds it into the same target
+/// folder (`cargo build -p pagemelt-worker`, which `tauri dev` runs first) and
+/// Tauri puts a sidecar there in a bundle. Models come from the workspace in
+/// debug builds and from the bundle's resources in release builds.
+/// `PAGEMELT_WORKER` and `PAGEMELT_MODELS` override both.
+///
+/// shortcut: a release bundle needs `tauri.bundle.conf.json`, which is only
+/// wired for a local macOS or Linux build; signing, Windows and the model and
+/// library licences in the installer are phase 4 work.
+///
+/// # Errors
+/// When this program's own path cannot be read.
+pub fn config(resource_dir: &Path) -> std::io::Result<LibraryConfig> {
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let worker = match env("PAGEMELT_WORKER") {
+        Some(path) => path,
+        None => std::env::current_exe()?
+            .with_file_name(format!("pagemelt-worker{}", std::env::consts::EXE_SUFFIX)),
+    };
+    let models = env("PAGEMELT_MODELS").unwrap_or_else(|| {
+        if cfg!(debug_assertions) {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../models")
+        } else {
+            resource_dir.join("models")
+        }
+    });
+    Ok(LibraryConfig::new(worker, models))
+}
+
+#[derive(Debug)]
+pub struct LibraryBackend {
+    library: Library,
+    cache_dir: PathBuf,
+    settings: SettingsStore,
+}
+
+impl LibraryBackend {
+    pub fn start(
+        config: LibraryConfig,
+        cache_dir: PathBuf,
+        settings: SettingsStore,
+        sink: ProgressSink,
+    ) -> Self {
+        // Page images of earlier sessions are private and no longer reachable.
+        remove_page_images(&cache_dir);
+        let library = Library::new(config, move |event| {
+            // Core reports a state after every page, so page events add nothing here.
+            if let LibraryEvent::State { id, state } = event {
+                if cfg!(debug_assertions) {
+                    eprintln!("document {}: {state:?}", id.0);
+                }
+                sink(JobProgress { id, state });
+            }
+        });
+        Self {
+            library,
+            cache_dir,
+            settings,
+        }
+    }
+
+    fn summary_list(&self) -> Vec<DocumentSummary> {
+        self.library
+            .overview()
+            .into_iter()
+            .map(|d| DocumentSummary {
+                id: d.id,
+                name: d
+                    .path
+                    .file_name()
+                    .map_or_else(|| "document".into(), |n| n.to_string_lossy().into_owned()),
+                pages: d.pages,
+                state: d.state,
+                check_pages: d.check_pages,
+            })
+            .collect()
+    }
+}
+
+fn remove_page_images(cache_dir: &Path) {
+    let dir = cache_dir.join("pages");
+    if let Err(e) = std::fs::remove_dir_all(&dir)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("could not remove old page images: {e}");
+    }
+}
+
+impl From<LibraryError> for AppError {
+    fn from(e: LibraryError) -> Self {
+        match e {
+            LibraryError::UnknownDocument(_) => Self::NotFound,
+            LibraryError::Render { .. } => Self::Io(e.to_string()),
+            _ => Self::Invalid(e.to_string()),
+        }
+    }
+}
+
+impl Backend for LibraryBackend {
+    fn documents(&self) -> Vec<DocumentSummary> {
+        self.summary_list()
+    }
+
+    fn add_files(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentSummary>, AppError> {
+        let added = self.library.add_all(paths)?;
+        let mut list = self.summary_list();
+        list.retain(|d| added.contains(&d.id));
+        Ok(list)
+    }
+
+    fn document(&self, id: DocumentId) -> Result<Document, AppError> {
+        self.library.view(id).ok_or(AppError::NotFound)
+    }
+
+    fn page_image(&self, id: DocumentId, page: PageNumber) -> Result<PathBuf, AppError> {
+        Ok(self.library.page_image(id, page, &self.cache_dir)?)
+    }
+
+    fn save_fix(&self, id: DocumentId, block: BlockId, markdown: String) -> Result<(), AppError> {
+        Ok(self.library.save_fix(id, block, markdown)?)
+    }
+
+    fn confirm_check(&self, id: DocumentId, block: BlockId) -> Result<(), AppError> {
+        Ok(self.library.confirm_check(id, block)?)
+    }
+
+    fn settings(&self) -> Settings {
+        self.settings.get()
+    }
+
+    fn save_settings(&self, settings: Settings) -> Result<(), AppError> {
+        self.settings.save(settings)
+    }
+
+    fn shutdown(&self) {
+        self.library.shutdown();
+        remove_page_images(&self.cache_dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn a_bad_path_queues_nothing_and_unknown_documents_are_not_found() {
+        let dir = std::env::temp_dir().join(format!("pagemelt-backend-{}", std::process::id()));
+        let backend = LibraryBackend::start(
+            LibraryConfig::new("no-worker".into(), dir.clone()),
+            dir.clone(),
+            SettingsStore::load(&dir, &dir),
+            Arc::new(|_| {}),
+        );
+        let refused = backend.add_files(vec!["notes.txt".into()]);
+        assert!(matches!(refused, Err(AppError::Invalid(m)) if m == "notes.txt is not a PDF"));
+        assert!(backend.documents().is_empty());
+        assert!(matches!(
+            backend.document(DocumentId(99)),
+            Err(AppError::NotFound)
+        ));
+    }
+}

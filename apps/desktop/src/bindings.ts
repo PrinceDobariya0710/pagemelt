@@ -10,7 +10,11 @@ export const commands = {
 	documents: (options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("documents", undefined, options),
 	addFiles: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<DocumentSummary_Serialize[]>("add_files", { paths }, options),
 	document: (id: DocumentId, options?: InvokeOptions) => __TAURI_INVOKE<Document_Serialize>("document", { id }, options),
-	/** A path to a PNG of the page; the UI loads it through the asset protocol. */
+	/**
+	 * A path to a PNG of the page; the UI loads it through the asset protocol.
+	 * 
+	 * Rendering waits on a worker process, so it runs off the main thread.
+	 */
 	pageImage: (id: DocumentId, page: PageNumber, options?: InvokeOptions) => __TAURI_INVOKE<string>("page_image", { id, page }, options),
 	saveFix: (id: DocumentId, block: BlockId, markdown: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_fix", { id, block, markdown }, options),
 	confirmCheck: (id: DocumentId, block: BlockId, options?: InvokeOptions) => __TAURI_INVOKE<null>("confirm_check", { id, block }, options),

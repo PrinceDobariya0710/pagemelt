@@ -1,6 +1,10 @@
 //! What core needs from engines. Engine types stay inside their adapters in
 //! `pagemelt-engines`; core sees only these traits.
 
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
 use crate::document::{Block, PageNumber};
 
 /// Errors an engine reports. Adapters flatten their own error types into text
@@ -13,6 +17,42 @@ pub enum EngineError {
     NoSuchPage(u32),
     #[error("OCR failed: {0}")]
     Ocr(String),
+    #[error("the page image could not be written: {0}")]
+    Image(String),
+}
+
+/// PDF readers accept up to 1024 bytes of junk before the header.
+fn has_pdf_header(start: &[u8]) -> bool {
+    start
+        .windows(5)
+        .take(1025)
+        .any(|w| w == b"%PDF-".as_slice())
+}
+
+/// Checks that `path` is a readable file with a `.pdf` name and a PDF header,
+/// without parsing it. LiteParse picks a converter by extension and can spawn
+/// LibreOffice, so engines must only get files that pass both.
+///
+/// # Errors
+/// [`EngineError::Pdf`].
+pub fn require_pdf(path: &Path) -> Result<(), EngineError> {
+    let err = |e: std::io::Error| EngineError::Pdf(e.to_string());
+    let named_pdf = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    // Opening a pipe would block, so look before reading.
+    if !named_pdf || !std::fs::metadata(path).map_err(err)?.is_file() {
+        return Err(EngineError::Pdf("not a PDF file".into()));
+    }
+    let mut start = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(1024 + 5).read_to_end(&mut start))
+        .map_err(err)?;
+    if has_pdf_header(&start) {
+        Ok(())
+    } else {
+        Err(EngineError::Pdf("not a PDF file".into()))
+    }
 }
 
 /// A rendered page as 8-bit RGB, row-major, `width * height * 3` bytes.
@@ -55,4 +95,17 @@ pub trait OcrEngine {
     fn name(&self) -> &str;
     /// Reads a page into blocks with boxes as page fractions.
     fn read(&self, page: &PageImage) -> Result<Vec<Block>, EngineError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_header_may_follow_up_to_1024_bytes_of_junk() {
+        let late = [vec![b' '; 1024], b"%PDF-1.7".to_vec()].concat();
+        assert!(has_pdf_header(b"%PDF-1.7\n"));
+        assert!(has_pdf_header(&late));
+        assert!(!has_pdf_header(&[b" ".to_vec(), late].concat()));
+    }
 }

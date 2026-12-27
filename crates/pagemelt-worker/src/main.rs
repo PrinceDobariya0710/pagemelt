@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use pagemelt_core::convert::convert_page;
 use pagemelt_core::document::PageNumber;
-use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
+use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 use pagemelt_core::limits;
 use pagemelt_core::worker::{Event, Request};
 
@@ -78,12 +78,41 @@ fn run() -> anyhow::Result<()> {
                 first_page,
                 last_page,
             }) => convert(&path, &models, first_page, last_page, fake, &mut ocr_slot)?,
+            Ok(Request::Render { path, page, out }) => {
+                emit(&match render(&path, page, &out, fake) {
+                    Ok(()) => Event::Rendered,
+                    Err(e) => Event::Fatal {
+                        reason: e.to_string(),
+                    },
+                })?
+            }
             Err(e) => emit(&Event::Fatal {
                 reason: format!("bad request: {e}"),
             })?,
         }
     }
     Ok(())
+}
+
+fn open(path: &Path, fake: Option<fake::Mode>) -> Result<Box<dyn PdfReader>, EngineError> {
+    match fake {
+        Some(_) => Ok(fake::reader()),
+        None => pagemelt_engines::open_pdf(path),
+    }
+}
+
+fn render(
+    path: &Path,
+    page: PageNumber,
+    out: &Path,
+    fake: Option<fake::Mode>,
+) -> Result<(), EngineError> {
+    let reader = open(path, fake)?;
+    if let Some(mode) = fake {
+        fake::misbehave(mode, page.get());
+    }
+    let image = reader.render(page, limits::PREVIEW_DPI)?;
+    pagemelt_engines::save_png(&image, out)
 }
 
 fn convert(
@@ -94,12 +123,7 @@ fn convert(
     fake: Option<fake::Mode>,
     ocr_slot: &mut Option<(std::path::PathBuf, Box<dyn OcrEngine>)>,
 ) -> anyhow::Result<()> {
-    let reader = if fake.is_some() {
-        Ok(fake::reader())
-    } else {
-        pagemelt_engines::open_pdf(path)
-    };
-    let reader = match reader {
+    let reader = match open(path, fake) {
         Ok(r) => r,
         Err(e) => {
             return emit(&Event::Fatal {

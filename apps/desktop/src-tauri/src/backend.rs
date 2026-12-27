@@ -1,7 +1,7 @@
 //! The seam between the app shell and the conversion engine.
 //!
-//! The shell only knows this trait. Today [`crate::fixture::FixtureBackend`] implements
-//! it with sample data; the real one wraps `pagemelt_core::Library`.
+//! The shell only knows this trait; [`crate::library_backend::LibraryBackend`]
+//! implements it over `pagemelt_core::supervisor::Library`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,4 +35,7 @@ pub trait Backend: Send + Sync {
 
     fn settings(&self) -> Settings;
     fn save_settings(&self, settings: Settings) -> Result<(), AppError>;
+
+    /// Called as the app exits: no worker process or page image may stay behind.
+    fn shutdown(&self);
 }

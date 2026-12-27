@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, estimateTokens, nextTarget, openChecks, pageOf, pageTexts, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, estimateTokens, nextTarget, openChecks, pageTexts, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
 import type { BlockId, Doc, DocumentSummary } from "../types";
@@ -50,7 +50,10 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
     // `fail` only forwards to a callback that always reads the latest props.
   }, [id, stateSig]);
 
-  const page = doc ? pageOf(doc, pageNo) : undefined;
+  // A failed page is missing from the document, so move by position, not by number.
+  const at = Math.max(0, doc?.pages.findIndex((p) => p.number === pageNo) ?? 0);
+  const page = doc?.pages[at];
+  const shown = page?.number ?? pageNo;
   const pageCount = summary.pages;
 
   useEffect(() => {
@@ -61,14 +64,14 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
       live = false;
     };
   }, [id, page?.number]);
-  const imageUrl = image.page === pageNo ? image.url : null;
+  const imageUrl = image.page === shown ? image.url : null;
 
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
   const texts = useMemo(() => (page ? pageTexts(page, edits) : []), [page, edits]);
   const checksHere = page?.checks ?? [];
   const checks = doc ? openChecks(doc) : [];
-  const selectedHere = selected && selected.page === pageNo ? selected.index : null;
+  const selectedHere = selected && selected.page === shown ? selected.index : null;
   const activeIndex = checksHere.find((c) => c.block.index === selectedHere)?.block.index ?? checksHere[0]?.block.index;
   const check =
     activeIndex === undefined
@@ -82,7 +85,10 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
     save(block, markdown);
   };
   const selectHere = (index: number) => page && setSelected({ page: page.number, index });
-  const goToPage = (n: number) => setPageNo(Math.min(Math.max(1, n), Math.max(1, doc?.pages.length ?? 1)));
+  const step = (by: number) => {
+    const target = doc?.pages[at + by];
+    if (target) setPageNo(target.number);
+  };
 
   const next = () => {
     if (!doc) return;
@@ -129,8 +135,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   };
 
   // Keyboard: effects only to sync with the window, which is outside React.
-  const keys = useRef({ next, confirm, exportDoc, goToPage, hasCheck: check !== null, pageNo });
-  keys.current = { next, confirm, exportDoc, goToPage, hasCheck: check !== null, pageNo };
+  const keys = useRef({ next, confirm, exportDoc, step, hasCheck: check !== null });
+  keys.current = { next, confirm, exportDoc, step, hasCheck: check !== null };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keys.current;
@@ -141,8 +147,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
       const onControl = e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName);
       if (e.key.toLowerCase() === "n") return k.next();
       if (e.key === "Enter" && k.hasCheck && !onControl) return void k.confirm();
-      if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.goToPage(k.pageNo - 1);
-      if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.goToPage(k.pageNo + 1);
+      if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.step(-1);
+      if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.step(1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -163,8 +169,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
             layout={layout}
             onLayout={setLayout}
             onSelect={selectHere}
-            onPrev={pageNo > 1 ? () => goToPage(pageNo - 1) : undefined}
-            onNext={doc && pageNo < doc.pages.length ? () => goToPage(pageNo + 1) : undefined}
+            onPrev={at > 0 ? () => step(-1) : undefined}
+            onNext={doc && at < doc.pages.length - 1 ? () => step(1) : undefined}
           />
         ) : (
           <Waiting name="Original page" summary={summary} className="page" />
@@ -188,7 +194,7 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
         )}
       </div>
       <footer className="foot">
-        <span>Page {pageNo} of {pageCount}</span>
+        <span>Page {shown} of {pageCount}</span>
         <span>About {total} tokens</span>
         <span style={{ flex: 1 }} />
         <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="dotok" />On this computer</span>

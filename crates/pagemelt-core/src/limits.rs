@@ -18,6 +18,9 @@ pub const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
 /// DPI for OCR rendering before the side limit is applied.
 pub const OCR_DPI: f32 = 150.0;
 
+/// DPI of the page image shown beside the Markdown.
+pub const PREVIEW_DPI: f32 = 110.0;
+
 /// The DPI to render a page of `width_pt` x `height_pt` at, lowered so neither
 /// side exceeds [`MAX_RENDER_SIDE_PX`].
 pub fn render_dpi(width_pt: f32, height_pt: f32) -> f32 {

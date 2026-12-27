@@ -32,13 +32,19 @@ pub fn document(backend: Shared<'_>, id: DocumentId) -> Result<Document, AppErro
 }
 
 /// A path to a PNG of the page; the UI loads it through the asset protocol.
+///
+/// Rendering waits on a worker process, so it runs off the main thread.
 #[tauri::command]
-pub fn page_image(
+pub async fn page_image(
     backend: Shared<'_>,
     id: DocumentId,
     page: PageNumber,
 ) -> Result<String, AppError> {
-    Ok(backend.page_image(id, page)?.display().to_string())
+    let backend = Arc::clone(&backend);
+    let path = tauri::async_runtime::spawn_blocking(move || backend.page_image(id, page))
+        .await
+        .map_err(|e| AppError::Io(e.to_string()))??;
+    Ok(path.display().to_string())
 }
 
 #[tauri::command]

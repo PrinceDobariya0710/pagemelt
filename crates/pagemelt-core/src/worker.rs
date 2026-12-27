@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::Page;
+use crate::document::{Page, PageNumber};
 
 fn first_page_default() -> u32 {
     1
@@ -26,11 +26,17 @@ pub enum Request {
         #[serde(default)]
         last_page: Option<u32>,
     },
+    /// Write one page as a PNG to `out`, then reply with [`Event::Rendered`].
+    Render {
+        path: PathBuf,
+        page: PageNumber,
+        out: PathBuf,
+    },
 }
 
 /// What a worker reports, in order: `Opened`, then a `Page` or `PageFailed` per
 /// page, then `Finished`. `Fatal` replaces all of that when the document cannot
-/// be opened at all.
+/// be opened at all. A [`Request::Render`] gets one `Rendered` or `Fatal`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
@@ -46,6 +52,7 @@ pub enum Event {
         reason: String,
     },
     Finished,
+    Rendered,
     Fatal {
         reason: String,
     },

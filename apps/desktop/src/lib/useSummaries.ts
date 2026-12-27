@@ -14,8 +14,9 @@ export function useSummaries(): [DocumentSummary[], () => Promise<void>] {
     return unlistenAll(
       events.jobProgress.listen(({ payload }) => {
         setSummaries((list) => list.map((s) => (s.id === payload.id ? { ...s, state: payload.state } : s)));
-        // Page strips and counts come with the summary, so reload when a step is final.
-        if (payload.state.state !== "converting") void refresh();
+        // Page strips and counts come with the summary, so reload when a step is final,
+        // and once when the page count becomes known.
+        if (payload.state.state !== "converting" || payload.state.done === 0) void refresh();
       }),
     );
   }, [refresh]);
