@@ -164,7 +164,11 @@ export type Check = {
 };
 
 /**  Why a block needs a person to look at it. */
-export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer";
+export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer" | 
+/**  The text layer stores a currency sign (usually the rupee) as a letter or backtick. */
+"currency_glyph" | 
+/**  The text layer holds characters a wrong font mapping leaves behind. */
+"garbled_text";
 
 export type Document = Document_Serialize | Document_Deserialize;
 

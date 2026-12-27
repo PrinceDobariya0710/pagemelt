@@ -7,6 +7,15 @@ use crate::document::{BlockId, BlockKind, Check, CheckReason, Engine, Page};
 /// OCR lines below this confidence are flagged.
 const LOW_CONFIDENCE: f32 = 0.80;
 
+/// What fonts without a real rupee sign put in its place.
+const CURRENCY_STAND_INS: [char; 3] = ['`', 'C', 'H'];
+/// This many odd characters, making up this share of the block, mean a broken font
+/// mapping. Both, so a lone symbol-font bullet stays clean.
+const MIN_ODD_CHARS: usize = 3;
+const MIN_ODD_SHARE: f64 = 0.10;
+/// UTF-8 read as Latin-1 is unmistakable, so two sequences are enough.
+const MIN_MOJIBAKE: usize = 2;
+
 /// All checks for one page, in block order.
 pub fn find(page: &Page) -> Vec<Check> {
     let mut found = Vec::new();
@@ -20,6 +29,14 @@ pub fn find(page: &Page) -> Vec<Check> {
 
         if from_ocr && block.confidence.is_some_and(|c| c < LOW_CONFIDENCE) {
             flag(CheckReason::LowConfidence);
+        }
+        if block.engine == Engine::TextLayer {
+            if has_currency_glyph(&block.markdown) {
+                flag(CheckReason::CurrencyGlyph);
+            }
+            if is_garbled(&block.markdown) {
+                flag(CheckReason::GarbledText);
+            }
         }
         if block.kind != BlockKind::Table {
             continue;
@@ -36,6 +53,91 @@ pub fn find(page: &Page) -> Vec<Check> {
         }
     }
     found
+}
+
+/// A stand-in glyph where only a currency sign makes sense: `(C in crore)`,
+/// `H in lakh`, `` ` 12,345 `` or `C 500 crore`. The letter alone proves nothing, so
+/// an amount has to follow it.
+fn has_currency_glyph(text: &str) -> bool {
+    let mut stand_ins = text
+        .char_indices()
+        .filter(|(_, c)| CURRENCY_STAND_INS.contains(c));
+    stand_ins.any(|(at, glyph)| {
+        let before = &text[..at];
+        // Part of a word or code ("ABC", "B.C"), not a sign of its own.
+        if before
+            .chars()
+            .next_back()
+            .is_some_and(|c| !c.is_whitespace() && !"(|>*_\\".contains(c))
+        {
+            return false;
+        }
+        let after = &text[at + glyph.len_utf8()..];
+        let rest = after.trim_start();
+        if let Some(unit) = rest.strip_prefix("in ").filter(|_| rest != after) {
+            // "Class C in thousands" is a sentence, so Western units need "(" or a backtick.
+            return starts_with_word(unit, &["crore", "lakh", "lac"])
+                || ((glyph == '`' || before.trim_end().ends_with('('))
+                    && starts_with_word(unit, &["million", "billion", "thousand"]));
+        }
+        let end = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+            .unwrap_or(rest.len());
+        let (number, tail) = rest.split_at(end);
+        number.starts_with(|c: char| c.is_ascii_digit())
+            && (is_grouped(number)
+                || starts_with_word(
+                    tail.trim_start(),
+                    &["crore", "lakh", "lac", "million", "billion"],
+                ))
+    })
+}
+
+/// Whether `text` starts with one of `words`, or its plural, in any case.
+fn starts_with_word(text: &str, words: &[&str]) -> bool {
+    let first = text
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    words.contains(&first.strip_suffix('s').unwrap_or(&first))
+}
+
+/// Indian (`1,23,456`) or Western (`123,456`) digit grouping.
+fn is_grouped(number: &str) -> bool {
+    let whole = number.split('.').next().unwrap_or_default();
+    let mut groups: Vec<&str> = whole.trim_end_matches(',').split(',').collect();
+    let (Some(last), false) = (groups.pop(), groups.is_empty()) else {
+        return false;
+    };
+    last.len() == 3
+        && groups.remove(0).len() <= 3
+        && groups.iter().all(|g| matches!(g.len(), 2 | 3))
+}
+
+/// Replacement, private-use and control characters, or UTF-8 read as Latin-1
+/// (`Ã©`, `â€™`). Other scripts are never counted: they may be the document's own.
+// shortcut: letters mapped to the wrong ordinary letters pass; catching them needs a
+// dictionary per language.
+fn is_garbled(text: &str) -> bool {
+    let (mut visible, mut odd, mut mojibake) = (0usize, 0usize, 0);
+    let mut previous = ' ';
+    for c in text.chars() {
+        let continuation = ('\u{80}'..='\u{bf}').contains(&c);
+        if (matches!(previous, 'Ã' | 'Â') && continuation) || (previous == 'â' && c == '€') {
+            mojibake += 1;
+        }
+        previous = c;
+        if c.is_whitespace() {
+            continue;
+        }
+        visible += 1;
+        if c == '\u{fffd}' || c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(&c) {
+            odd += 1;
+        }
+    }
+    mojibake >= MIN_MOJIBAKE
+        || (odd >= MIN_ODD_CHARS && odd as f64 >= visible as f64 * MIN_ODD_SHARE)
 }
 
 /// Cells of each pipe-table row, skipping the `|---|` divider. HTML tables yield
@@ -124,6 +226,74 @@ mod tests {
         let uneven = "| Item | Qty |\n|---|---|\n| Room | 3 | 13,500 |";
         let p = page_with(BlockKind::Table, uneven, Engine::TextLayer, None);
         assert_eq!(reasons(&p), vec![CheckReason::UnevenTableRows]);
+    }
+
+    #[test]
+    fn rupee_stored_as_another_glyph_is_flagged() {
+        for text in [
+            "(C in crore)",
+            "**( H in Lakhs)**",
+            "Amounts are H in lakh unless stated",
+            "(C in million)",
+            "Revenue of ` 12,345",
+            "| Total | C 1,234.56 |",
+            "| Total | H1,23,456 |",
+            "Dividend of \\` 9 crore",
+            "` in thousands",
+        ] {
+            assert!(has_currency_glyph(text), "{text}");
+        }
+        for text in [
+            "Vitamin C in the diet",
+            "Vitamin C in thousands of foods",
+            "Class C in 2,500 homes",
+            "See section C 3 of the report",
+            "Plan C 2024 and H 1 results",
+            "ABC 1,234 and H2O",
+            "Appendix B.C 1,000",
+            "Run `make` then `5` times",
+            "(₹ in crore)",
+            "C, 1,000 units",
+        ] {
+            assert!(!has_currency_glyph(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn broken_font_mappings_are_flagged() {
+        for text in [
+            "The companyâ€™s â€œnet worth",
+            "RÃ©sumÃ© of results",
+            "\u{f041}\u{f042}\u{f043}\u{f044} 2024",
+            "Ann\u{1}\u{2}\u{3}al report",
+            "\u{fffd}\u{fffd}\u{fffd} Limited",
+        ] {
+            assert!(is_garbled(text), "{text:?}");
+        }
+        for text in [
+            "\u{f0b7} Revenue grew in every segment this year",
+            "SÃO PAULO, Âge, château, naïve café, 25 °C ± 2 µm",
+            "रिलायंस इंडस्ट्रीज़ लिमिटेड का वार्षिक विवरण",
+            "年度報告 Ελληνικά Отчёт العربية",
+            "one stray â€™ only",
+            "a\tb\nc",
+            "",
+        ] {
+            assert!(!is_garbled(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn extraction_issues_are_only_raised_on_the_text_layer() {
+        let text = "(C in crore) â€™â€™";
+        let p = page_with(BlockKind::Paragraph, text, Engine::TextLayer, None);
+        assert_eq!(
+            reasons(&p),
+            vec![CheckReason::CurrencyGlyph, CheckReason::GarbledText]
+        );
+        let ocr = Engine::Ocr { name: "x".into() };
+        let p = page_with(BlockKind::Paragraph, text, ocr, Some(0.99));
+        assert!(reasons(&p).is_empty());
     }
 
     #[test]
