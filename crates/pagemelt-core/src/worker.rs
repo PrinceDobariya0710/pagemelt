@@ -13,6 +13,17 @@ fn first_page_default() -> u32 {
     1
 }
 
+/// How large a page image to render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum ImageSize {
+    /// The page shown beside the Markdown.
+    #[default]
+    Page,
+    /// A small image for the thumbnail strip.
+    Thumbnail,
+}
+
 /// What the supervisor asks of a worker. End of input means exit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +45,8 @@ pub enum Request {
         path: PathBuf,
         page: PageNumber,
         out: PathBuf,
+        #[serde(default)]
+        size: ImageSize,
     },
 }
 

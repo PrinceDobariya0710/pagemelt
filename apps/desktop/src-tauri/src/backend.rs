@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 
+use pagemelt_core::worker::ImageSize;
+
 use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
 
 /// Where a backend reports state changes. The shell throttles what reaches the UI.
@@ -25,7 +27,12 @@ pub trait Backend: Send + Sync {
     fn document(&self, id: DocumentId) -> Result<Document, AppError>;
 
     /// A PNG of the page on disk, inside the asset scope of the capability.
-    fn page_image(&self, id: DocumentId, page: PageNumber) -> Result<PathBuf, AppError>;
+    fn page_image(
+        &self,
+        id: DocumentId,
+        page: PageNumber,
+        size: ImageSize,
+    ) -> Result<PathBuf, AppError>;
 
     /// Replaces a block's Markdown. The engine output is kept apart (`Fixes`).
     fn save_fix(&self, id: DocumentId, block: BlockId, markdown: String) -> Result<(), AppError>;

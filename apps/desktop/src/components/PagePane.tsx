@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ReactNode } from "react";
 import { boxStyle } from "../lib/logic";
 import type { BlockKind, Page } from "../types";
 
@@ -15,6 +16,8 @@ const TAG: Record<BlockKind["type"], string> = {
 
 interface Props {
   page: Page;
+  /** Pages in the PDF, converted or not. */
+  pageCount: number;
   imageUrl: string | null;
   selected: number | null;
   layout: boolean;
@@ -22,37 +25,67 @@ interface Props {
   onSelect: (index: number) => void;
   onPrev?: () => void;
   onNext?: () => void;
+  /** Takes what was typed; returns the page now shown. */
+  onJump: (input: string) => number;
+  thumbs: boolean;
+  onThumbs: (on: boolean) => void;
+  thumbnails: ReactNode;
 }
 
 /** The original page, with a box over each block. Hover or click selects its Markdown. */
-export function PagePane({ page, imageUrl, selected, layout, onLayout, onSelect, onPrev, onNext }: Props) {
+export function PagePane({ page, pageCount, imageUrl, selected, layout, onLayout, onSelect, onPrev, onNext, onJump, thumbs, onThumbs, thumbnails }: Props) {
+  // Set through the ref, not by remounting, so the field keeps focus after a jump.
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (field.current) field.current.value = String(page.number);
+  }, [page.number]);
   const flagged = new Set(page.checks.map((c) => c.block.index));
   return (
     <section className="pane page" aria-label="Original page">
-      <div className="sheet-bar">
-        <span role="group" aria-label="Page" style={{ display: "flex", gap: 4 }}>
-          <button type="button" className="outline" onClick={onPrev} disabled={!onPrev} aria-label="Previous page" title="Previous page (Left, Page Up)">&#8249;</button>
-          <button type="button" className="outline" onClick={onNext} disabled={!onNext} aria-label="Next page" title="Next page (Right, Page Down)">&#8250;</button>
-        </span>
+      <div className="page-bar" role="toolbar" aria-label="Page">
+        <button type="button" className="outline" onClick={onPrev} disabled={!onPrev} aria-keyshortcuts="ArrowLeft PageUp Home" title="Previous page (Left, Page Up; Home for the first)">&#8249; Prev</button>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = field.current;
+            if (!input) return;
+            input.value = String(onJump(input.value));
+            input.select();
+          }}
+        >
+          <label>
+            Page{" "}
+            <input ref={field} type="text" inputMode="numeric" autoComplete="off" defaultValue={page.number} onFocus={(e) => e.target.select()} onBlur={(e) => (e.target.value = String(page.number))} />
+          </label>{" "}
+          / {pageCount}
+        </form>
+        <button type="button" className="outline" onClick={onNext} disabled={!onNext} aria-keyshortcuts="ArrowRight PageDown End" title="Next page (Right, Page Down; End for the last)">Next &#8250;</button>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="outline" onClick={() => onThumbs(!thumbs)} aria-expanded={thumbs}>{thumbs ? "Hide" : "Show"} thumbnails</button>
         <button type="button" className="outline" onClick={() => onLayout(!layout)} aria-pressed={layout}>Show layout</button>
       </div>
-      <div className={`sheet${layout ? " layout" : ""}`} style={{ aspectRatio: `${page.width_pt} / ${page.height_pt}` }}>
-        {imageUrl ? <img src={imageUrl} alt={`Page ${page.number} as scanned`} draggable={false} /> : null}
-        {page.blocks.map((b, index) =>
-          b.bbox ? (
-            <button
-              key={index}
-              type="button"
-              className={`box${selected === index ? " sel" : ""}${flagged.has(index) ? " flag" : ""}`}
-              data-type={TAG[b.kind.type]}
-              aria-pressed={selected === index}
-              aria-label={`${TAG[b.kind.type]}${flagged.has(index) ? ", to check" : ""}`}
-              onClick={() => onSelect(index)}
-              onMouseEnter={() => onSelect(index)}
-              style={boxStyle(b.bbox)}
-            />
-          ) : null,
-        )}
+      <div className="page-body">
+        {thumbs && thumbnails}
+        <div className="page-scroll">
+          <div className={`sheet${layout ? " layout" : ""}`} style={{ aspectRatio: `${page.width_pt} / ${page.height_pt}` }}>
+            {imageUrl ? <img src={imageUrl} alt={`Page ${page.number} as scanned`} draggable={false} /> : null}
+            {page.blocks.map((b, index) =>
+              b.bbox ? (
+                <button
+                  key={index}
+                  type="button"
+                  className={`box${selected === index ? " sel" : ""}${flagged.has(index) ? " flag" : ""}`}
+                  data-type={TAG[b.kind.type]}
+                  aria-pressed={selected === index}
+                  aria-label={`${TAG[b.kind.type]}${flagged.has(index) ? ", to check" : ""}`}
+                  onClick={() => onSelect(index)}
+                  onMouseEnter={() => onSelect(index)}
+                  style={boxStyle(b.bbox)}
+                />
+              ) : null,
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

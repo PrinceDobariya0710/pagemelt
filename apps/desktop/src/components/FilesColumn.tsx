@@ -2,13 +2,15 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef } from "react";
 import { pageCells, statusOf } from "../lib/logic";
 import type { DocumentId, DocumentSummary } from "../types";
-import { PlusIcon, Status } from "./Icons";
+import { ChevronIcon, PlusIcon, Status } from "./Icons";
 
 interface Props {
   summaries: DocumentSummary[];
   selectedId: DocumentId;
   /** Open checks in the selected document. */
   openCount: number;
+  open: boolean;
+  onToggle: () => void;
   onPick: (id: DocumentId) => void;
   onAdd: () => void;
   onNext: () => void;
@@ -16,17 +18,20 @@ interface Props {
 
 const ROW = 78;
 
-export function FilesColumn({ summaries, selectedId, openCount, onPick, onAdd, onNext }: Props) {
+export function FilesColumn({ summaries, selectedId, openCount, open, onToggle, onPick, onAdd, onNext }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({ count: summaries.length, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 8 });
 
   return (
-    <nav className="pane files" aria-label="Files">
+    <nav className={`pane files${open ? "" : " closed"}`} aria-label="Files">
       <div className="files-head">
-        <strong style={{ fontWeight: 600 }}>Files</strong>
+        <button type="button" className="fold" onClick={onToggle} aria-expanded={open} aria-controls="files-list" aria-label={open ? "Hide files" : "Show files"} aria-keyshortcuts="Control+B Meta+B" title={`${open ? "Hide" : "Show"} files (Ctrl or Cmd+B)`}>
+          <ChevronIcon />
+        </button>
+        <strong style={{ fontWeight: 600, flex: 1 }}>Files</strong>
         <button type="button" className="outline" onClick={onAdd} aria-label="Add PDFs" aria-keyshortcuts="O" title="Add PDFs (O)" style={{ minWidth: 32, padding: 0 }}><PlusIcon /></button>
       </div>
-      <div className="files-list" ref={scroller}>
+      <div className="files-list" id="files-list" ref={scroller}>
         <div style={{ height: virtual.getTotalSize(), position: "relative" }}>
           {virtual.getVirtualItems().map((row) => {
             const s = summaries[row.index];

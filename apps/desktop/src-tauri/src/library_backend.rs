@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, PageNumber};
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
+use pagemelt_core::worker::ImageSize;
 
 use crate::backend::{Backend, ProgressSink};
 use crate::model::{AppError, DocumentSummary, JobProgress, Settings};
@@ -138,8 +139,13 @@ impl Backend for LibraryBackend {
         self.library.view(id).ok_or(AppError::NotFound)
     }
 
-    fn page_image(&self, id: DocumentId, page: PageNumber) -> Result<PathBuf, AppError> {
-        Ok(self.library.page_image(id, page, &self.cache_dir)?)
+    fn page_image(
+        &self,
+        id: DocumentId,
+        page: PageNumber,
+        size: ImageSize,
+    ) -> Result<PathBuf, AppError> {
+        Ok(self.library.page_image(id, page, size, &self.cache_dir)?)
     }
 
     fn save_fix(&self, id: DocumentId, block: BlockId, markdown: String) -> Result<(), AppError> {

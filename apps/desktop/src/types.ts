@@ -9,6 +9,7 @@ export type {
   DocumentId,
   EngineChoice,
   ExportFormat,
+  ImageSize,
   Language,
   LanguageInfo,
   Support,

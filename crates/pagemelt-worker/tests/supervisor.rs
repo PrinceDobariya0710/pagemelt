@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use pagemelt_core::document::{BlockId, DocumentId, JobState, PageNumber};
 use pagemelt_core::limits;
 use pagemelt_core::supervisor::{Library, LibraryConfig, LibraryError, LibraryEvent};
+use pagemelt_core::worker::ImageSize;
 
 struct Rig {
     lib: Library,
@@ -346,11 +347,41 @@ fn page_image_is_rendered_once_and_then_cached() {
     r.lib.pause();
     let id = r.lib.add("a.pdf").unwrap();
     let one = PageNumber::new(1).unwrap();
-    let png = r.lib.page_image(id, one, &r.dir).unwrap();
+    let png = r.lib.page_image(id, one, ImageSize::Page, &r.dir).unwrap();
     assert_eq!(png, r.dir.join("pages").join(format!("{}-1.png", id.0)));
     assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
-    assert_eq!(r.lib.page_image(id, one, &r.dir).unwrap(), png);
+    assert_eq!(
+        r.lib.page_image(id, one, ImageSize::Page, &r.dir).unwrap(),
+        png
+    );
     assert_eq!(pids(&r).len(), 1, "the cached file needed no worker");
+}
+
+/// Width and height from a PNG's header.
+fn png_size(path: &std::path::Path) -> (u32, u32) {
+    let bytes = std::fs::read(path).unwrap();
+    let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+    (at(16), at(20))
+}
+
+#[test]
+fn a_thumbnail_is_small_cached_apart_and_made_by_the_same_worker() {
+    let r = rig("thumb", "ok", |_| {});
+    r.lib.pause();
+    let id = r.lib.add("a.pdf").unwrap();
+    let one = PageNumber::new(1).unwrap();
+    let full = r.lib.page_image(id, one, ImageSize::Page, &r.dir).unwrap();
+    let thumb = r
+        .lib
+        .page_image(id, one, ImageSize::Thumbnail, &r.dir)
+        .unwrap();
+    assert_eq!(
+        thumb,
+        r.dir.join("pages").join(format!("{}-1-thumb.png", id.0))
+    );
+    assert_eq!(png_size(&thumb), (170, limits::THUMBNAIL_SIDE_PX));
+    assert!(png_size(&full).1 > 1000);
+    assert_eq!(pids(&r).len(), 1, "one render worker for both");
 }
 
 #[test]
@@ -365,7 +396,7 @@ fn a_render_that_crashes_or_bloats_is_an_error_not_a_hang() {
         let two = PageNumber::new(2).unwrap();
         assert!(
             matches!(
-                r.lib.page_image(id, two, &r.dir),
+                r.lib.page_image(id, two, ImageSize::Page, &r.dir),
                 Err(LibraryError::Render { .. })
             ),
             "{mode}"

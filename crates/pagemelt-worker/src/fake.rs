@@ -115,11 +115,13 @@ impl PdfReader for FakeReader {
             }],
         })
     }
-    fn render(&self, _: PageNumber, _: f32) -> Result<PageImage, EngineError> {
+    fn render(&self, _: PageNumber, dpi: f32) -> Result<PageImage, EngineError> {
+        // A white letter page, so tests can see the size asked for.
+        let (width, height) = ((8.5 * dpi) as u32, (11.0 * dpi) as u32);
         Ok(PageImage {
-            width: 2,
-            height: 2,
-            rgb: vec![255; 12],
+            width,
+            height,
+            rgb: vec![255; (width * height * 3) as usize],
         })
     }
 }

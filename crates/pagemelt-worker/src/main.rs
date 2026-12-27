@@ -9,8 +9,9 @@ mod fake;
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::ops::RangeInclusive;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::SystemTime;
 
 use pagemelt_core::convert::convert_page;
 use pagemelt_core::document::PageNumber;
@@ -18,7 +19,7 @@ use pagemelt_core::engine::{EngineError, OcrEngine, PageImage, PdfReader};
 use pagemelt_core::indra::Variant;
 use pagemelt_core::limits;
 use pagemelt_core::options::{ConvertOptions, EngineChoice};
-use pagemelt_core::worker::{Event, Request};
+use pagemelt_core::worker::{Event, ImageSize, Request};
 
 type Loader = fn(&Path) -> Result<Box<dyn OcrEngine>, EngineError>;
 
@@ -73,7 +74,8 @@ fn main() -> ExitCode {
 fn run() -> anyhow::Result<()> {
     let fake = fake::Mode::from_env();
     fake::log_start();
-    let mut ocr_slot: Option<(std::path::PathBuf, Box<dyn OcrEngine>)> = None;
+    let mut ocr_slot: Option<(PathBuf, Box<dyn OcrEngine>)> = None;
+    let mut rendering: Option<Rendering> = None;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -94,14 +96,19 @@ fn run() -> anyhow::Result<()> {
                 fake,
                 &mut ocr_slot,
             )?,
-            Ok(Request::Render { path, page, out }) => {
-                emit(&match render(&path, page, &out, fake) {
+            Ok(Request::Render {
+                path,
+                page,
+                out,
+                size,
+            }) => emit(
+                &match render(&mut rendering, path, page, size, &out, fake) {
                     Ok(()) => Event::Rendered,
                     Err(e) => Event::Fatal {
                         reason: e.to_string(),
                     },
-                })?
-            }
+                },
+            )?,
             Err(e) => emit(&Event::Fatal {
                 reason: format!("bad request: {e}"),
             })?,
@@ -117,17 +124,42 @@ fn open(path: &Path, fake: Option<fake::Mode>) -> Result<Box<dyn PdfReader>, Eng
     }
 }
 
+/// The document last rendered from, so its next page needs no second parse.
+struct Rendering {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    reader: Box<dyn PdfReader>,
+}
+
 fn render(
-    path: &Path,
+    kept: &mut Option<Rendering>,
+    path: PathBuf,
     page: PageNumber,
+    size: ImageSize,
     out: &Path,
     fake: Option<fake::Mode>,
 ) -> Result<(), EngineError> {
-    let reader = open(path, fake)?;
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let current = match kept.take() {
+        Some(r) if r.path == path && r.modified == modified => r,
+        _ => Rendering {
+            reader: open(&path, fake)?,
+            modified,
+            path,
+        },
+    };
+    let reader = &kept.insert(current).reader;
     if let Some(mode) = fake {
         fake::misbehave(mode, page.get());
     }
-    let image = reader.render(page, limits::PREVIEW_DPI)?;
+    let dpi = match size {
+        ImageSize::Page => limits::PREVIEW_DPI,
+        ImageSize::Thumbnail => {
+            let (width, height) = reader.page_size(page)?;
+            limits::thumbnail_dpi(width, height)
+        }
+    };
+    let image = reader.render(page, dpi)?;
     pagemelt_engines::save_png(&image, out)
 }
 
@@ -137,7 +169,7 @@ fn convert(
     pages: RangeInclusive<u32>,
     options: &ConvertOptions,
     fake: Option<fake::Mode>,
-    ocr_slot: &mut Option<(std::path::PathBuf, Box<dyn OcrEngine>)>,
+    ocr_slot: &mut Option<(PathBuf, Box<dyn OcrEngine>)>,
 ) -> anyhow::Result<()> {
     let reader = match open(path, fake) {
         Ok(r) => r,
