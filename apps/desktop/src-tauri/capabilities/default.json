@@ -9,6 +9,7 @@
     "dialog:allow-open",
     "allow-documents",
     "allow-add-files",
+    "allow-paste-files",
     "allow-folders",
     "allow-create-folder",
     "allow-rename-folder",

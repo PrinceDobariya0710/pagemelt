@@ -3,6 +3,7 @@ fn main() {
     const COMMANDS: &[&str] = &[
         "documents",
         "add_files",
+        "paste_files",
         "folders",
         "create_folder",
         "rename_folder",

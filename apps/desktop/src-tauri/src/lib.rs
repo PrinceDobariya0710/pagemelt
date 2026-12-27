@@ -25,6 +25,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::documents,
             commands::add_files,
+            commands::paste_files,
             commands::folders,
             commands::create_folder,
             commands::rename_folder,

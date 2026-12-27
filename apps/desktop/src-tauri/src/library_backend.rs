@@ -294,6 +294,12 @@ mod tests {
         .unwrap();
         let refused = backend.add_files(vec!["notes.txt".into()], FolderId::DEFAULT);
         assert!(matches!(refused, Err(AppError::Invalid(m)) if m == "notes.txt is not a PDF"));
+        // Pasted and dropped paths take this way in: the name alone is not enough.
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake.pdf");
+        std::fs::write(&fake, "not really").unwrap();
+        let refused = backend.add_files(vec![fake], FolderId::DEFAULT);
+        assert!(matches!(refused, Err(AppError::Invalid(m)) if m == "fake.pdf is not a PDF"));
         assert!(backend.documents().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(matches!(
