@@ -322,11 +322,18 @@ fn files_are_queued_all_or_none() {
     let bad = r.dir.join("bad.pdf");
     std::fs::write(&good, "%PDF-1.7\n").unwrap();
     std::fs::write(&bad, "not one").unwrap();
-    let refused = r.lib.add_all(vec![good.clone(), bad]);
+    let refused = r.lib.add_all(vec![good.clone(), bad], &Default::default());
     assert!(matches!(refused, Err(LibraryError::NotAPdf(name)) if name == "bad.pdf"));
-    assert!(r.lib.add_all(vec![r.dir.join("missing.pdf")]).is_err());
+    assert!(
+        r.lib
+            .add_all(vec![r.dir.join("missing.pdf")], &Default::default())
+            .is_err()
+    );
     assert!(r.lib.overview().is_empty());
-    let ids = r.lib.add_all(vec![good.clone(), good]).unwrap();
+    let ids = r
+        .lib
+        .add_all(vec![good.clone(), good], &Default::default())
+        .unwrap();
     wait_done(&r.lib, ids[1]);
     let rows = r.lib.overview();
     assert_eq!(rows.iter().map(|d| d.id).collect::<Vec<_>>(), ids);

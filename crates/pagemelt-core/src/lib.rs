@@ -9,6 +9,8 @@ pub mod checks;
 pub mod convert;
 pub mod document;
 pub mod engine;
+pub mod language;
 pub mod limits;
+pub mod options;
 pub mod supervisor;
 pub mod worker;

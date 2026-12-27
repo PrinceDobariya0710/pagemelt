@@ -78,6 +78,9 @@ pub enum BlockKind {
     PageFooter,
 }
 
+/// The engine name on blocks read by Chandra.
+pub const CHANDRA_NAME: &str = "Chandra";
+
 /// Which engine produced a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -112,6 +115,9 @@ pub enum CheckReason {
     ScannedTable,
     UnevenTableRows,
     EmptyLabelColumn,
+    PoorTextLayer,
+    /// A vision model wrote the page and reports no confidence.
+    ModelOutput,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,16 +1,19 @@
 //! The page router: text layer when it is good, OCR otherwise.
 
 use crate::checks;
-use crate::document::{Page, PageNumber, PageSource};
+use crate::document::{
+    Block, BlockId, BlockKind, Check, CheckReason, Engine, Page, PageNumber, PageSource,
+};
 use crate::engine::{EngineError, OcrEngine, PdfReader};
 use crate::limits;
+use crate::options::EngineChoice;
 
 /// Fewer non-whitespace characters than this means the page is a scan or nearly empty.
 const MIN_TEXT_LAYER_CHARS: usize = 20;
 /// A higher share of unmappable glyphs means the font encoding is broken.
 const MAX_REPLACEMENT_SHARE: f64 = 0.05;
 
-/// Converts one page, choosing the text layer or OCR, and finds what needs checking.
+/// Converts one page with the chosen engine and finds what needs checking.
 ///
 /// # Errors
 /// Returns the reader's or engine's error; the caller keeps earlier pages.
@@ -18,15 +21,26 @@ pub fn convert_page(
     reader: &dyn PdfReader,
     ocr: &dyn OcrEngine,
     page: PageNumber,
+    choice: EngineChoice,
 ) -> Result<Page, EngineError> {
     let (width_pt, height_pt) = reader.page_size(page)?;
-    let layer = reader.text_layer(page)?;
+    // OCR of every page never looks at the text layer, so a broken one cannot fail it.
+    let layer = match choice {
+        EngineChoice::OcrEveryPage | EngineChoice::Chandra => None,
+        EngineChoice::Auto | EngineChoice::TextLayerOnly => Some(reader.text_layer(page)?),
+    };
+    let poor = layer
+        .as_ref()
+        .is_some_and(|l| !text_layer_is_good(l.chars, l.replacement_chars));
 
-    let (source, blocks) = if text_layer_is_good(layer.chars, layer.replacement_chars) {
-        (PageSource::TextLayer, layer.blocks)
-    } else {
-        let image = reader.render(page, limits::render_dpi(width_pt, height_pt))?;
-        (PageSource::Ocr, ocr.read(&image)?)
+    let (source, blocks) = match layer {
+        Some(layer) if !poor || choice == EngineChoice::TextLayerOnly => {
+            (PageSource::TextLayer, layer.blocks)
+        }
+        _ => {
+            let image = reader.render(page, limits::render_dpi(width_pt, height_pt))?;
+            (PageSource::Ocr, ocr.read(&image)?)
+        }
     };
 
     let mut converted = Page {
@@ -38,7 +52,30 @@ pub fn convert_page(
         checks: vec![],
     };
     converted.checks = checks::find(&converted);
+    if poor && choice == EngineChoice::TextLayerOnly {
+        flag_poor_text_layer(&mut converted);
+    }
     Ok(converted)
+}
+
+/// A check points at a block, so an empty page gets an empty one to point at.
+fn flag_poor_text_layer(page: &mut Page) {
+    if page.blocks.is_empty() {
+        page.blocks.push(Block {
+            kind: BlockKind::Paragraph,
+            bbox: None,
+            markdown: String::new(),
+            confidence: None,
+            engine: Engine::TextLayer,
+        });
+    }
+    page.checks.push(Check {
+        block: BlockId {
+            page: page.number,
+            index: 0,
+        },
+        reason: CheckReason::PoorTextLayer,
+    });
 }
 
 fn text_layer_is_good(chars: usize, replacement_chars: usize) -> bool {
@@ -49,7 +86,6 @@ fn text_layer_is_good(chars: usize, replacement_chars: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{Block, BlockKind, CheckReason, Engine};
     use crate::engine::{PageImage, TextLayer};
     use std::cell::Cell;
 
@@ -121,7 +157,7 @@ mod tests {
     #[test]
     fn good_text_layer_skips_ocr() {
         let r = reader("A digital page with plenty of real text on it.", 0);
-        let page = convert_page(&r, &FakeOcr, page_one()).unwrap();
+        let page = convert_page(&r, &FakeOcr, page_one(), EngineChoice::Auto).unwrap();
         assert_eq!(page.source, PageSource::TextLayer);
         assert_eq!(r.renders.get(), 0);
     }
@@ -129,7 +165,7 @@ mod tests {
     #[test]
     fn empty_text_layer_goes_to_ocr_and_flags_the_scanned_table() {
         let r = reader("", 0);
-        let page = convert_page(&r, &FakeOcr, page_one()).unwrap();
+        let page = convert_page(&r, &FakeOcr, page_one(), EngineChoice::Auto).unwrap();
         assert_eq!(page.source, PageSource::Ocr);
         assert_eq!(r.renders.get(), 1);
         assert!(
@@ -142,7 +178,37 @@ mod tests {
     #[test]
     fn garbled_text_layer_goes_to_ocr() {
         let r = reader("Plenty of characters but a broken font encoding here.", 10);
-        let page = convert_page(&r, &FakeOcr, page_one()).unwrap();
+        let page = convert_page(&r, &FakeOcr, page_one(), EngineChoice::Auto).unwrap();
         assert_eq!(page.source, PageSource::Ocr);
+    }
+
+    fn run(text: &str, choice: EngineChoice) -> (Page, u32) {
+        let r = reader(text, 0);
+        let page = convert_page(&r, &FakeOcr, page_one(), choice).unwrap();
+        (page, r.renders.get())
+    }
+
+    const DIGITAL: &str = "A digital page with plenty of real text on it.";
+
+    #[test]
+    fn text_layer_only_never_ocrs_and_flags_an_empty_page() {
+        let (page, renders) = run("", EngineChoice::TextLayerOnly);
+        assert_eq!((page.source, renders), (PageSource::TextLayer, 0));
+        assert_eq!(page.checks[0].reason, CheckReason::PoorTextLayer);
+        let (good, _) = run(DIGITAL, EngineChoice::TextLayerOnly);
+        assert!(good.checks.is_empty());
+
+        let mut blank = page;
+        blank.blocks.clear();
+        flag_poor_text_layer(&mut blank);
+        assert_eq!(blank.blocks.len(), 1);
+    }
+
+    #[test]
+    fn ocr_every_page_ignores_a_good_text_layer() {
+        let (page, renders) = run(DIGITAL, EngineChoice::OcrEveryPage);
+        assert_eq!((page.source, renders), (PageSource::Ocr, 1));
+        let (page, renders) = run(DIGITAL, EngineChoice::Chandra);
+        assert_eq!((page.source, renders), (PageSource::Ocr, 1));
     }
 }

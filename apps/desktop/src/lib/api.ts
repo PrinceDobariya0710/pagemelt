@@ -22,6 +22,7 @@ export const api = {
   /** Rust shows the save dialog; resolves to the path written, or null when cancelled. */
   export: (id: DocumentId, format: ExportFormat) => commands.export(id, format),
   openLink: (url: string) => commands.openLink(url),
+  languages: () => commands.languages(),
   settings: () => commands.settings(),
   saveSettings: (s: Settings) => commands.saveSettings(s),
 };

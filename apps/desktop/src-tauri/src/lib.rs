@@ -31,6 +31,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::confirm_check,
             commands::export,
             commands::open_link,
+            commands::languages,
             commands::settings,
             commands::save_settings,
         ])

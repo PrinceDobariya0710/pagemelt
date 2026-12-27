@@ -1,7 +1,17 @@
 import { cropRatio, cropStyle } from "../lib/logic";
-import type { BBox } from "../types";
+import type { BBox, CheckReason } from "../types";
+
+const TITLES: Record<CheckReason, string> = {
+  low_confidence: "Check this text",
+  scanned_table: "Check this table",
+  uneven_table_rows: "Check this table",
+  empty_label_column: "Check this table",
+  poor_text_layer: "Little or no readable text",
+  model_output: "Check this page",
+};
 
 interface Props {
+  reason: CheckReason;
   bbox: BBox | null;
   imageUrl: string | null;
   /** Page width over height, so the crop is not stretched. */
@@ -14,17 +24,17 @@ interface Props {
 }
 
 /** The page crop beside what was read. Confirm after correcting it. */
-export function CheckCard({ bbox, imageUrl, pageRatio, value, position, onChange, onConfirm }: Props) {
+export function CheckCard({ reason, bbox, imageUrl, pageRatio, value, position, onChange, onConfirm }: Props) {
   return (
-    <div className="card" role="group" aria-label="Check this table">
+    <div className="card" role="group" aria-label={TITLES[reason]}>
       <div className="card-head">
-        <strong>Check this table</strong>
+        <strong>{TITLES[reason]}</strong>
         <span>{position ?? "Compare it with the page"}</span>
       </div>
       <div className="card-grid">
         <div>
           <div>On the page</div>
-          <div className="crop" role="img" aria-label="Enlarged crop of the page for this table" style={bbox && imageUrl ? { ...cropStyle(bbox, imageUrl), aspectRatio: cropRatio(bbox, pageRatio) } : undefined} />
+          <div className="crop" role="img" aria-label="Enlarged crop of the page for this check" style={bbox && imageUrl ? { ...cropStyle(bbox, imageUrl), aspectRatio: cropRatio(bbox, pageRatio) } : undefined} />
         </div>
         <div>
           <label htmlFor="read-value">We read</label>

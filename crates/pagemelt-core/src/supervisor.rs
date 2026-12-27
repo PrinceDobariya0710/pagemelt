@@ -19,6 +19,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use crate::document::{BlockId, Check, Document, DocumentId, Fixes, JobState, Page, PageNumber};
 use crate::engine::require_pdf;
 use crate::limits;
+use crate::options::ConvertOptions;
 use crate::worker::{Event, Request};
 
 /// How often the worker's memory use is read.
@@ -109,6 +110,7 @@ enum Job {
 
 struct DocState {
     path: PathBuf,
+    options: ConvertOptions,
     pages: BTreeMap<PageNumber, Page>,
     failed: BTreeMap<u32, String>,
     state: JobState,
@@ -119,9 +121,10 @@ struct DocState {
 }
 
 impl DocState {
-    fn new(path: PathBuf) -> Self {
+    fn new(path: PathBuf, options: ConvertOptions) -> Self {
         Self {
             path,
+            options,
             pages: BTreeMap::new(),
             failed: BTreeMap::new(),
             state: JobState::Waiting,
@@ -248,7 +251,7 @@ impl Library {
     /// # Errors
     /// [`LibraryError::QueueFull`] at `limits::MAX_QUEUE` waiting documents.
     pub fn add(&self, path: impl Into<PathBuf>) -> Result<DocumentId, LibraryError> {
-        let ids = self.queue(vec![path.into()])?;
+        let ids = self.queue(vec![path.into()], &ConvertOptions::default())?;
         // Invariant: `queue` returns one id per path.
         Ok(ids[0])
     }
@@ -258,15 +261,23 @@ impl Library {
     ///
     /// # Errors
     /// [`LibraryError::NotAPdf`] with the file's name, [`LibraryError::QueueFull`].
-    pub fn add_all(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentId>, LibraryError> {
+    pub fn add_all(
+        &self,
+        paths: Vec<PathBuf>,
+        options: &ConvertOptions,
+    ) -> Result<Vec<DocumentId>, LibraryError> {
         if let Some(bad) = paths.iter().find(|p| require_pdf(p).is_err()) {
             let name = bad.file_name().unwrap_or(bad.as_os_str());
             return Err(LibraryError::NotAPdf(name.to_string_lossy().into_owned()));
         }
-        self.queue(paths)
+        self.queue(paths, options)
     }
 
-    fn queue(&self, paths: Vec<PathBuf>) -> Result<Vec<DocumentId>, LibraryError> {
+    fn queue(
+        &self,
+        paths: Vec<PathBuf>,
+        options: &ConvertOptions,
+    ) -> Result<Vec<DocumentId>, LibraryError> {
         let mut inner = self.shared.lock();
         if inner.queue.len() + paths.len() > limits::MAX_QUEUE {
             return Err(LibraryError::QueueFull);
@@ -276,7 +287,7 @@ impl Library {
             .map(|path| {
                 let id = DocumentId(inner.next_id);
                 inner.next_id += 1;
-                inner.docs.insert(id, DocState::new(path));
+                inner.docs.insert(id, DocState::new(path, options.clone()));
                 inner.queue.push_back(Job::Whole(id));
                 id
             })
@@ -790,7 +801,15 @@ impl Runner {
         last: Option<u32>,
         deaths: &mut u32,
     ) -> Outcome {
+        let options = self
+            .shared
+            .lock()
+            .docs
+            .get(&id)
+            .map(|d| d.options.clone())
+            .unwrap_or_default();
         let request = Request::Convert {
+            options,
             path: path.to_owned(),
             models: self.config.models.clone(),
             first_page: *cursor,

@@ -1,6 +1,8 @@
 //! Types that only the app shell needs. Document types come from `pagemelt-core`.
 
 use pagemelt_core::document::{DocumentId, JobState};
+use pagemelt_core::language::Language;
+use pagemelt_core::options::{ConvertOptions, DEFAULT_CHANDRA_ENDPOINT, EngineChoice};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
@@ -52,23 +54,31 @@ pub enum Theme {
     Dark,
 }
 
-/// "Auto" uses the text layer or the default OCR engine; the others name a language
-/// whose pack is downloaded on first use (BUILD-PLAN decision 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub enum Language {
-    Auto,
-    English,
-    Chinese,
-    Japanese,
-    Hindi,
-    Gujarati,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Settings {
     pub theme: Theme,
     pub save_folder: String,
     pub language: Language,
+    /// Missing in files saved by earlier versions.
+    #[serde(default)]
+    pub engine: EngineChoice,
+    /// The user's own Chandra server; only addresses on this computer are used.
+    #[serde(default = "default_chandra_endpoint")]
+    pub chandra_endpoint: String,
+}
+
+pub fn default_chandra_endpoint() -> String {
+    DEFAULT_CHANDRA_ENDPOINT.into()
+}
+
+impl Settings {
+    pub fn convert_options(&self) -> ConvertOptions {
+        ConvertOptions {
+            engine: self.engine,
+            language: self.language.clone(),
+            chandra_endpoint: self.chandra_endpoint.clone(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error, Serialize, Type)]

@@ -27,8 +27,10 @@ export const commands = {
 	export: (id: DocumentId, format: ExportFormat, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export", { id, format }, options),
 	/** Opens a link from a document in the system browser. The UI asks the user first. */
 	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
-	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings>("settings", undefined, options),
-	saveSettings: (settings: Settings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	/** The one language table, so the UI cannot drift from what core accepts. */
+	languages: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageInfo[]>("languages", undefined, options),
+	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
+	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 };
 
 /** Events */
@@ -141,7 +143,9 @@ export type Check = {
 };
 
 /**  Why a block needs a person to look at it. */
-export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column";
+export type CheckReason = "low_confidence" | "scanned_table" | "uneven_table_rows" | "empty_label_column" | "poor_text_layer" | 
+/**  A vision model wrote the page and reports no confidence. */
+"model_output";
 
 export type Document = Document_Serialize | Document_Deserialize;
 
@@ -188,6 +192,17 @@ export type Engine = "text_layer" | { ocr: {
 	name: string,
 } };
 
+/**  Which engine reads the pages. */
+export type EngineChoice = 
+/**  Text layer when it is good, OCR otherwise. */
+"Auto" | 
+/**  Never OCR; pages without a good text layer are flagged. */
+"TextLayerOnly" | 
+/**  OCR every page, whatever its text layer says. */
+"OcrEveryPage" | 
+/**  Every page is read by a Chandra server the user runs on this computer. */
+"Chandra";
+
 export type ExportFormat = "Markdown" | "Json";
 
 /**  Emitted whenever a document changes state. At most 10 per second per document. */
@@ -215,10 +230,15 @@ export type JobState_Deserialize = { state: "waiting" } | { state: "converting";
 export type JobState_Serialize = { state: "waiting" } | { state: "converting"; done: number; total: number } | { state: "check"; count: number } | { state: "ready" } | { state: "failed"; page: number | null; reason: string };
 
 /**
- *  "Auto" uses the text layer or the default OCR engine; the others name a language
- *  whose pack is downloaded on first use (BUILD-PLAN decision 2).
+ *  A language that can be chosen. Anything else, such as one that needs a pack
+ *  or a name from an older settings file, becomes "Auto".
  */
-export type Language = "Auto" | "English" | "Chinese" | "Japanese" | "Hindi" | "Gujarati";
+export type Language = string;
+
+export type LanguageInfo = {
+	name: string,
+	support: Support,
+};
 
 export type Page = Page_Serialize | Page_Deserialize;
 
@@ -245,11 +265,36 @@ export type Page_Serialize = {
 	checks: Check[],
 };
 
-export type Settings = {
+export type Settings = Settings_Serialize | Settings_Deserialize;
+
+export type Settings_Deserialize = {
 	theme: Theme,
 	save_folder: string,
 	language: Language,
+	/**  Missing in files saved by earlier versions. */
+	engine?: EngineChoice,
+	/**  The user's own Chandra server; only addresses on this computer are used. */
+	chandra_endpoint?: string,
 };
+
+export type Settings_Serialize = {
+	theme: Theme,
+	save_folder: string,
+	language: Language,
+	/**  Missing in files saved by earlier versions. */
+	engine: EngineChoice,
+	/**  The user's own Chandra server; only addresses on this computer are used. */
+	chandra_endpoint: string,
+};
+
+/**  How far a language can be relied on. */
+export type Support = 
+/**  Has passed the benchmark. */
+"Tested" | 
+/**  The model has its letters; accuracy has not been measured. */
+"Experimental" | 
+/**  The bundled model cannot read it; it cannot be chosen yet. */
+"NeedsPack";
 
 export type Theme = "System" | "Light" | "Dark";
 

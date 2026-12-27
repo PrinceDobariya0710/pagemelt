@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::document::{Page, PageNumber};
+use crate::options::ConvertOptions;
 
 fn first_page_default() -> u32 {
     1
@@ -25,6 +26,8 @@ pub enum Request {
         first_page: u32,
         #[serde(default)]
         last_page: Option<u32>,
+        #[serde(default)]
+        options: ConvertOptions,
     },
     /// Write one page as a PNG to `out`, then reply with [`Event::Rendered`].
     Render {
@@ -72,7 +75,8 @@ mod tests {
                 path: "a.pdf".into(),
                 models: "m".into(),
                 first_page: 1,
-                last_page: None
+                last_page: None,
+                options: ConvertOptions::default()
             }
         );
     }
