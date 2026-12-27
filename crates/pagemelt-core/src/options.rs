@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::language::Language;
+
 /// Which engine reads the pages.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -20,4 +22,5 @@ pub enum EngineChoice {
 #[serde(default)]
 pub struct ConvertOptions {
     pub engine: EngineChoice,
+    pub language: Language,
 }

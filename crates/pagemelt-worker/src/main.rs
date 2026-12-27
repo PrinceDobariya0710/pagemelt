@@ -173,6 +173,8 @@ fn convert(
         if let Some(mode) = fake {
             fake::misbehave(mode, number);
         }
+        // shortcut: `options.language` changes nothing while one PP-OCRv6 model reads
+        // every offered language; a language pack picks its model in `load_ocr`.
         match convert_page(reader.as_ref(), &ocr, page, options.engine) {
             Ok(page) => emit(&Event::Page { page })?,
             Err(e) => emit(&Event::PageFailed {

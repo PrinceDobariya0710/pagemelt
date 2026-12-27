@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use crate::model::{AppError, Language, Settings, Theme};
+use crate::model::{AppError, Settings, Theme};
 
 #[derive(Debug)]
 pub struct SettingsStore {
@@ -25,7 +25,7 @@ impl SettingsStore {
                     .join("Pagemelt")
                     .display()
                     .to_string(),
-                language: Language::Auto,
+                language: Default::default(),
                 engine: Default::default(),
             });
         Self {

@@ -27,6 +27,8 @@ export const commands = {
 	export: (id: DocumentId, format: ExportFormat, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export", { id, format }, options),
 	/** Opens a link from a document in the system browser. The UI asks the user first. */
 	openLink: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_link", { url }, options),
+	/** The one language table, so the UI cannot drift from what core accepts. */
+	languages: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageInfo[]>("languages", undefined, options),
 	settings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 };
@@ -224,10 +226,15 @@ export type JobState_Deserialize = { state: "waiting" } | { state: "converting";
 export type JobState_Serialize = { state: "waiting" } | { state: "converting"; done: number; total: number } | { state: "check"; count: number } | { state: "ready" } | { state: "failed"; page: number | null; reason: string };
 
 /**
- *  "Auto" uses the text layer or the default OCR engine; the others name a language
- *  whose pack is downloaded on first use (BUILD-PLAN decision 2).
+ *  A language that can be chosen. Anything else, such as one that needs a pack
+ *  or a name from an older settings file, becomes "Auto".
  */
-export type Language = "Auto" | "English" | "Chinese" | "Japanese" | "Hindi" | "Gujarati";
+export type Language = string;
+
+export type LanguageInfo = {
+	name: string,
+	support: Support,
+};
 
 export type Page = Page_Serialize | Page_Deserialize;
 
@@ -271,6 +278,15 @@ export type Settings_Serialize = {
 	/**  Missing in files saved by earlier versions. */
 	engine: EngineChoice,
 };
+
+/**  How far a language can be relied on. */
+export type Support = 
+/**  Has passed the benchmark. */
+"Tested" | 
+/**  The model has its letters; accuracy has not been measured. */
+"Experimental" | 
+/**  The bundled model cannot read it; it cannot be chosen yet. */
+"NeedsPack";
 
 export type Theme = "System" | "Light" | "Dark";
 

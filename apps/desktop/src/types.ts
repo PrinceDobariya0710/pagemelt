@@ -10,6 +10,8 @@ export type {
   EngineChoice,
   ExportFormat,
   Language,
+  LanguageInfo,
+  Support,
   PageNumber,
   Settings_Serialize as Settings,
   Theme,

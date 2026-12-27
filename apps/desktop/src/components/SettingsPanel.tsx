@@ -1,9 +1,13 @@
-import { chooseFolder } from "../lib/api";
-import type { EngineChoice, Language, Settings, Theme } from "../types";
+import { useEffect, useState } from "react";
+import { api, chooseFolder } from "../lib/api";
+import type { EngineChoice, LanguageInfo, Settings, Support, Theme } from "../types";
 
 const THEMES: Theme[] = ["System", "Light", "Dark"];
-// "Auto" uses the text layer or the default OCR; the others download their pack on first use.
-const LANGUAGES: Language[] = ["Auto", "English", "Chinese", "Japanese", "Hindi", "Gujarati"];
+const LANGUAGE_GROUPS: [Support, string][] = [
+  ["Tested", "Tested"],
+  ["Experimental", "Experimental"],
+  ["NeedsPack", "Needs a language pack (coming soon)"],
+];
 const ENGINES: [EngineChoice, string][] = [
   ["Auto", "Auto"],
   ["TextLayerOnly", "Text layer only"],
@@ -19,6 +23,10 @@ const ENGINE_NOTES: Record<EngineChoice, string> = {
 };
 
 export function SettingsPanel({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const [languages, setLanguages] = useState<LanguageInfo[]>([]);
+  useEffect(() => {
+    void api.languages().then(setLanguages);
+  }, []);
   const pickFolder = async () => {
     const folder = await chooseFolder();
     if (typeof folder === "string") onChange({ ...settings, save_folder: folder });
@@ -39,8 +47,14 @@ export function SettingsPanel({ settings, onChange }: { settings: Settings; onCh
       </div>
       <div className="row">
         <label htmlFor="language">Language</label>
-        <select id="language" value={settings.language} onChange={(e) => onChange({ ...settings, language: LANGUAGES.find((l) => l === e.target.value) ?? "Auto" })}>
-          {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
+        <select id="language" value={settings.language} onChange={(e) => onChange({ ...settings, language: e.target.value })}>
+          {LANGUAGE_GROUPS.map(([support, label]) => (
+            <optgroup key={support} label={label}>
+              {languages.filter((l) => l.support === support).map((l) => (
+                <option key={l.name} value={l.name} disabled={support === "NeedsPack"}>{l.name}</option>
+              ))}
+            </optgroup>
+          ))}
         </select>
       </div>
       <details className="advanced">

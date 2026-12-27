@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pagemelt_core::document::{BlockId, Document, DocumentId, Fixes, PageNumber, to_markdown};
+use pagemelt_core::language::LanguageInfo;
 use tauri::{AppHandle, State, Url};
 use tauri_plugin_dialog::DialogExt;
 
@@ -144,6 +145,12 @@ fn write_export(path: &Path, format: ExportFormat, text: &str) -> Result<(), App
     }
     std::fs::write(path, text)?;
     Ok(())
+}
+
+/// The one language table, so the UI cannot drift from what core accepts.
+#[tauri::command]
+pub fn languages() -> Vec<LanguageInfo> {
+    pagemelt_core::language::languages()
 }
 
 #[tauri::command]
