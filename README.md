@@ -28,9 +28,10 @@ Digital PDFs are read from their text layer. Scanned pages go through layout det
 | PDF text layer (PDFium, through [LiteParse](https://github.com/run-llama/liteparse)) | Apache 2.0 | Always tried first |
 | [PP-OCRv6](https://github.com/greatv/oar-ocr) on ONNX Runtime | Apache 2.0 | Default OCR, included |
 | [Tesseract](https://github.com/tesseract-ocr/tessdata) language packs | Apache 2.0 | Hindi, Gujarati and more (*planned*) |
-| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | Optional (*planned*) |
+| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | Optional download |
+| [Indra OCR](https://github.com/datalab-to/indra) | Modified OpenRAIL-M | Optional download, with Datalab's permission; [licence limits](docs/PLAN.md#ocr-engines-and-licences) apply |
 
-Public builds include only permissively licensed models. Pagemelt is not affiliated with the makers of these engines.
+Public builds include only permissively licensed models; other models are downloaded only when you ask. Pagemelt is not affiliated with the makers of these engines.
 
 ## Planned usage
 

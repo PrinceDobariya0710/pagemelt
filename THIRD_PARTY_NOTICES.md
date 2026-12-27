@@ -15,7 +15,19 @@ This list is kept by hand until releases start. From phase 4 it is generated fro
 | ONNX Runtime | Microsoft | MIT | Planned |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) and tessdata | Tesseract contributors | Apache 2.0 | Planned language packs |
 | [ureq](https://github.com/algesten/ureq), url, base64 | their authors | MIT or Apache 2.0 | Used to reach a local Chandra server |
-| [Indra Tiny](https://github.com/datalab-to/indra) | Datalab | Apache 2.0 | Optional, planned |
+
+## Indra OCR
+
+`crates/pagemelt-engines/src/indra.rs` and `crates/pagemelt-engines/src/indra/` are a Rust port of the inference code of [indra-ocr](https://github.com/datalab-to/indra) 1.3.1, Copyright Datalab, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Changes from the original: translated to Rust, math reading and PDF text-layer reading left out, output escaped for Markdown and HTML.
+
+The model weights are not bundled. When the user asks, Pagemelt downloads them from Hugging Face together with their licence file:
+
+| Models | Maker | Licence |
+| --- | --- | --- |
+| [Indra OCR](https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE) | Datalab | Modified AI Pubs OpenRAIL-M; offered with Datalab's permission |
+| [Indra Tiny](https://huggingface.co/datalab-to/indra-tiny/blob/2b41efa372d795ef8e30eb1e44d3e23600dce3bf/LICENSE) | Datalab | Apache 2.0 |
+
+The port also uses the `unicode-bidi`, `unicode-normalization`, `unicode-properties`, `unicode-script`, `crc32fast`, `flate2`, `sha2` (MIT or Apache 2.0) and `rustls` (Apache 2.0, ISC or MIT) crates.
 
 ## Engines you run yourself
 
@@ -29,4 +41,4 @@ This list is kept by hand until releases start. From phase 4 it is generated fro
 
 ## Not included
 
-OCRia-nano (LlamaIndex) and Indra OCR (Datalab) are not part of public builds. They use modified OpenRAIL-M licences that restrict competing products, and they will be offered as optional downloads only with written permission from their makers.
+OCRia-nano (LlamaIndex) is not part of public builds. It uses a modified OpenRAIL-M licence that restricts competing products, and it will be offered as an optional download only with written permission from its maker.

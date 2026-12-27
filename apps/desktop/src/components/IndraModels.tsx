@@ -58,7 +58,7 @@ export function IndraModels({ engine }: { engine: Extract<EngineChoice, "Indra" 
       {installed === false && percent === null && (
         <>
           <p className="note">The models are not included. Download them once from Hugging Face; your documents are never sent.</p>
-          <button type="button" className="outline" onClick={() => void download()}>Download models ({megabytes} MB)</button>
+          <button type="button" className="outline" onClick={() => void download()}>{engine === "Indra" ? "Accept licence and download" : "Download models"} ({megabytes} MB)</button>
         </>
       )}
       {percent !== null && <progress aria-label="Downloading models" max={100} value={percent} />}
