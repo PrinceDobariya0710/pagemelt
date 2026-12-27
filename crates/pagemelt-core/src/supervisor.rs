@@ -5,7 +5,7 @@
 //! carries on with a fresh worker. Nothing here panics on worker misbehaviour.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -324,13 +324,16 @@ impl Worker {
             .ok_or_else(|| std::io::Error::other("worker stdout missing"))?;
         let (tx, events) = mpsc::sync_channel(EVENT_BUFFER);
         std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let item = match line {
-                    Ok(line) => serde_json::from_str(&line)
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let item = match read_event_line(&mut reader) {
+                    Ok(None) => return,
+                    Ok(Some(line)) => serde_json::from_slice(&line)
                         .map_err(|e| format!("worker printed garbage: {e}")),
-                    Err(e) => Err(format!("worker output unreadable: {e}")),
+                    Err(e) => Err(e),
                 };
-                if tx.send(item).is_err() {
+                let stop = item.is_err();
+                if tx.send(item).is_err() || stop {
                     return;
                 }
             }
@@ -530,6 +533,11 @@ impl Runner {
             let Some(worker) = self.worker.as_mut() else {
                 return Outcome::Fatal("worker missing".into());
             };
+            // Checked every round, not only when the worker is quiet: a fast stream of
+            // pages must not hide growing memory.
+            if resident_bytes(&mut memory, worker.pid) > cap {
+                return Outcome::Died("worker used too much memory".into());
+            }
             match worker.events.recv_timeout(wait) {
                 Ok(Ok(event)) => {
                     deadline = Instant::now() + timeout;
@@ -542,12 +550,29 @@ impl Runner {
                             self.shared.set_state(id, converting(&self.shared, id));
                         }
                         Event::Page { page } => {
-                            *cursor = page.number.get() + 1;
+                            if !page_in_range(page.number.get(), *cursor, *total, last) {
+                                return Outcome::Died(format!(
+                                    "worker sent page {} out of order",
+                                    page.number.get()
+                                ));
+                            }
+                            *cursor = page.number.get().saturating_add(1);
                             *deaths = 0;
                             self.keep_page(id, page);
                         }
                         Event::PageFailed { page, reason } => {
-                            *cursor = page + 1;
+                            // The worker refuses pages past MAX_PAGES itself, so allow those too.
+                            if !page_in_range(
+                                page,
+                                *cursor,
+                                (*total).max(limits::MAX_PAGES + 1),
+                                last,
+                            ) {
+                                return Outcome::Died(format!(
+                                    "worker failed page {page} out of order"
+                                ));
+                            }
+                            *cursor = page.saturating_add(1);
                             self.fail_page(id, page, reason);
                         }
                         Event::Finished => return Outcome::Finished,
@@ -561,9 +586,6 @@ impl Runner {
                 Err(RecvTimeoutError::Timeout) => {
                     if Instant::now() >= deadline {
                         return Outcome::Died(format!("page took longer than {timeout:?}"));
-                    }
-                    if resident_bytes(&mut memory, worker.pid) > cap {
-                        return Outcome::Died("worker used too much memory".into());
                     }
                 }
             }
@@ -608,6 +630,34 @@ fn final_state(shared: &Shared, id: DocumentId) -> JobState {
 }
 
 /// 0 when the system cannot be read: the cap is then not enforced, never a false kill.
+/// A page event must move forward and stay inside the document (and the retry range).
+/// Anything else is a confused worker; trusting it could loop forever.
+fn page_in_range(page: u32, cursor: u32, total: u32, last: Option<u32>) -> bool {
+    page >= cursor && page <= total && last.is_none_or(|l| page <= l)
+}
+
+/// One line of worker output, without its newline, or `None` at end of output.
+/// Lines longer than [`limits::MAX_EVENT_BYTES`] are an error, so a worker cannot
+/// make the app allocate without bound.
+fn read_event_line(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
+    let mut line = Vec::new();
+    let limit = limits::MAX_EVENT_BYTES as u64 + 1;
+    let read = reader
+        .by_ref()
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| format!("worker output unreadable: {e}"))?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    } else if read as u64 == limit {
+        return Err("worker printed a line that is too long".into());
+    }
+    Ok(Some(line))
+}
+
 fn resident_bytes(system: &mut Option<System>, pid: Pid) -> u64 {
     let Some(system) = system else {
         return 0;
@@ -618,4 +668,30 @@ fn resident_bytes(system: &mut Option<System>, pid: Pid) -> u64 {
         ProcessRefreshKind::nothing().with_memory(),
     );
     system.process(pid).map_or(0, |p| p.memory())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn page_events_must_move_forward_and_stay_in_range() {
+        assert!(page_in_range(3, 3, 10, None));
+        assert!(!page_in_range(2, 3, 10, None), "backwards");
+        assert!(!page_in_range(11, 3, 10, None), "past the end");
+        assert!(!page_in_range(5, 3, 10, Some(4)), "past the retry range");
+        assert!(!page_in_range(1, 1, 0, None), "before Opened");
+    }
+
+    #[test]
+    fn event_lines_are_split_and_bounded() {
+        let mut ok = Cursor::new(b"{\"a\":1}\nlast".to_vec());
+        assert_eq!(read_event_line(&mut ok).unwrap().unwrap(), b"{\"a\":1}");
+        assert_eq!(read_event_line(&mut ok).unwrap().unwrap(), b"last");
+        assert_eq!(read_event_line(&mut ok).unwrap(), None);
+
+        let mut huge = Cursor::new(vec![b'x'; limits::MAX_EVENT_BYTES + 10]);
+        assert!(read_event_line(&mut huge).is_err());
+    }
 }

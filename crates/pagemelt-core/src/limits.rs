@@ -13,6 +13,8 @@ pub const MAX_QUEUE: usize = 1_000;
 pub const WORKER_DOCUMENTS: u32 = 20;
 /// Time one page may take before its worker is killed.
 pub const PAGE_TIMEOUT_SECS: u64 = 120;
+/// Longest line a worker may print; a dense page is about 50 KB of JSON.
+pub const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
 /// DPI for OCR rendering before the side limit is applied.
 pub const OCR_DPI: f32 = 150.0;
 
