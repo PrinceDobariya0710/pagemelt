@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { commands } from "../bindings";
-import type { AppError, BlockId, DocumentId, EngineChoice, ExportFormat, FolderContents, FolderId, ImageSize, PageNumber, Settings } from "../types";
+import type { AppError, BlockId, CheckReason, DocumentId, EngineChoice, ExportFormat, FolderContents, FolderId, ImageSize, PageNumber, Settings } from "../types";
 
 /** A rejected command carries an `AppError`; anything else is a string or an Error. */
 export function errorMessage(e: unknown): string {
@@ -30,6 +30,8 @@ export const api = {
     convertFileSrc(await commands.pageImage(id, page, size)),
   saveFix: (id: DocumentId, block: BlockId, markdown: string) => commands.saveFix(id, block, markdown),
   confirmCheck: (id: DocumentId, block: BlockId) => commands.confirmCheck(id, block),
+  fixAll: (id: DocumentId, reason: CheckReason) => commands.fixAll(id, reason),
+  confirmAll: (id: DocumentId, reason: CheckReason) => commands.confirmAll(id, reason),
   /** Rust shows the save dialog; resolves to the path written, or null when cancelled. */
   export: (id: DocumentId, format: ExportFormat) => commands.export(id, format),
   openLink: (url: string) => commands.openLink(url),

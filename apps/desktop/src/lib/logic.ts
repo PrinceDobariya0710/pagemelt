@@ -1,5 +1,5 @@
 // Pure UI logic: no React, no Tauri. Kept here so it can be tested without a window.
-import type { BBox, Block, BlockId, Doc, DocumentSummary, EngineChoice, JobState, Page } from "../types";
+import type { BBox, Block, BlockId, CheckReason, Doc, DocumentSummary, EngineChoice, JobState, Page } from "../types";
 
 export const blockKey = (id: BlockId): string => `${id.page}:${id.index}`;
 export const sameBlock = (a: BlockId | null, b: BlockId | null): boolean =>
@@ -57,6 +57,10 @@ export function checkPosition(doc: Doc, current: BlockId | null): { at: number; 
   const open = openChecks(doc);
   return { at: open.findIndex((b) => sameBlock(b, current)) + 1, total: open.length };
 }
+
+/** Places with an open check for this reason. */
+export const placesWith = (doc: Doc, reason: CheckReason): number =>
+  new Set(doc.pages.flatMap((p) => p.checks.filter((c) => c.reason === reason).map((c) => blockKey(c.block)))).size;
 
 // ---- Conversion summary -----------------------------------------------------------------
 

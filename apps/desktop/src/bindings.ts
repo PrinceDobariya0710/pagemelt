@@ -35,6 +35,10 @@ export const commands = {
 	pageImage: (id: DocumentId, page: PageNumber, size: ImageSize, options?: InvokeOptions) => __TAURI_INVOKE<string>("page_image", { id, page, size }, options),
 	saveFix: (id: DocumentId, block: BlockId, markdown: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_fix", { id, block, markdown }, options),
 	confirmCheck: (id: DocumentId, block: BlockId, options?: InvokeOptions) => __TAURI_INVOKE<null>("confirm_check", { id, block }, options),
+	/** Fixes every open check of `reason`; returns how many blocks changed. */
+	fixAll: (id: DocumentId, reason: CheckReason, options?: InvokeOptions) => __TAURI_INVOKE<number>("fix_all", { id, reason }, options),
+	/** Ignores every open check of `reason`; returns how many blocks had one. */
+	confirmAll: (id: DocumentId, reason: CheckReason, options?: InvokeOptions) => __TAURI_INVOKE<number>("confirm_all", { id, reason }, options),
 	/**
 	 * Asks where to save, then writes there. The webview never supplies a write path.
 	 * Returns the path written, or `None` when the user cancels.

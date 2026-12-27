@@ -17,6 +17,8 @@ fn main() {
         "page_image",
         "save_fix",
         "confirm_check",
+        "fix_all",
+        "confirm_all",
         "export",
         "open_link",
         "languages",

@@ -23,6 +23,8 @@
     "allow-page-image",
     "allow-save-fix",
     "allow-confirm-check",
+    "allow-fix-all",
+    "allow-confirm-all",
     "allow-export",
     "allow-open-link",
     "allow-languages",

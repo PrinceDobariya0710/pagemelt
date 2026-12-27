@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, DocumentSummary } from "../types";
-import { applyEdit, blockAtOffset, blockKey, checkPosition, conversionSummary, formatElapsed, openChecks, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, stepTarget, pageCells, serialQueue, statusOf } from "./logic";
+import { applyEdit, blockAtOffset, blockKey, checkPosition, conversionSummary, formatElapsed, openChecks, placesWith, cropRatio, documentMarkdown, estimateTokens, firstLine, joinBlocks, jumpTarget, stepTarget, pageCells, serialQueue, statusOf } from "./logic";
 
 const block = (markdown: string) => ({ kind: { type: "paragraph" as const }, bbox: null, markdown, confidence: null, engine: "text_layer" as const });
 const doc = (checks: [number, number][]): Doc => ({
@@ -139,6 +139,11 @@ describe("review order", () => {
     const twice = doc([[1, 1], [1, 1], [2, 0]]);
     expect(openChecks(twice)).toHaveLength(2);
     expect(stepTarget(twice, { page: 1, index: 1 }, 1)).toEqual({ page: 2, index: 0 });
+  });
+
+  it("counts the places with one reason", () => {
+    expect(placesWith(doc([[1, 1], [1, 1], [2, 0]]), "scanned_table")).toBe(2);
+    expect(placesWith(doc([[1, 1]]), "currency_glyph")).toBe(0);
   });
 
   it("says where a check is among the open ones", () => {
