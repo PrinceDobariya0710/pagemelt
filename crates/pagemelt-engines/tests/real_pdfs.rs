@@ -1,17 +1,25 @@
 #![allow(clippy::expect_used)] // integration tests may unwrap
-//! Runs the adapters on real PDFs and models that live only in the main checkout
-//! (they are not committed). Each test skips when its inputs are absent.
-//! `PAGEMELT_TEST_MODELS` overrides the model directory.
+//! Runs the adapters on real PDFs and models that are not committed (`bench/data/`
+//! and `models/` at the workspace root). Each test skips when its inputs are absent.
+//! `PAGEMELT_TEST_DATA` and `PAGEMELT_TEST_MODELS` override the two directories,
+//! for example from a git worktree.
 
 use std::path::PathBuf;
 
 use pagemelt_core::document::{BlockKind, PageNumber};
 use pagemelt_engines::{load_ocr, open_pdf};
 
-const MAIN: &str = "/Users/princekumar/Desktop/code/repo/pagemelt/bench/data";
+fn dir(var: &str, default: &str) -> PathBuf {
+    std::env::var_os(var).map_or_else(
+        || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(default),
+        PathBuf::from,
+    )
+}
 
 fn table_pdfs() -> Vec<PathBuf> {
-    let Ok(dir) = std::fs::read_dir(format!("{MAIN}/olmocr/pdfs/tables")) else {
+    let Ok(dir) =
+        std::fs::read_dir(dir("PAGEMELT_TEST_DATA", "bench/data").join("olmocr/pdfs/tables"))
+    else {
         return Vec::new();
     };
     let mut pdfs: Vec<PathBuf> = dir
@@ -23,18 +31,8 @@ fn table_pdfs() -> Vec<PathBuf> {
 }
 
 fn models() -> Option<PathBuf> {
-    let dir = std::env::var_os("PAGEMELT_TEST_MODELS").map_or_else(default_models, PathBuf::from);
+    let dir = dir("PAGEMELT_TEST_MODELS", "models");
     dir.join("slanet_plus.onnx").is_file().then_some(dir)
-}
-
-/// `models/` at the workspace root; a git worktree has none, so fall back to the main checkout.
-fn default_models() -> PathBuf {
-    let local = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../models"));
-    if local.is_dir() {
-        local
-    } else {
-        PathBuf::from("/Users/princekumar/Desktop/code/repo/pagemelt/models")
-    }
 }
 
 fn page1() -> PageNumber {

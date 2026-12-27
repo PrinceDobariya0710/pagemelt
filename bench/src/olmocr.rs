@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn real_files_load_with_expected_counts() {
-        let dir = Path::new("/Users/princekumar/Desktop/code/repo/pagemelt/bench/data/olmocr");
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/data/olmocr"));
         let (tables, scans) = (dir.join("table_tests.jsonl"), dir.join("old_scans.jsonl"));
         if !tables.exists() || !scans.exists() {
             eprintln!("skipping: olmOCR data not downloaded");
