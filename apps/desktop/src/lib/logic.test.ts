@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, DocumentSummary } from "../types";
-import { applyEdit, blockAtOffset, cropRatio, estimateTokens, firstLine, joinBlocks, nextTarget, pageCells, statusOf } from "./logic";
+import { applyEdit, blockAtOffset, cropRatio, estimateTokens, firstLine, joinBlocks, jumpTarget, nextTarget, pageCells, serialQueue, statusOf } from "./logic";
 
 const block = (markdown: string) => ({ kind: { type: "paragraph" as const }, bbox: null, markdown, confidence: null, engine: "text_layer" as const });
 const doc = (checks: [number, number][]): Doc => ({
@@ -78,5 +78,35 @@ describe("files column", () => {
   it("draws one cell per page", () => {
     expect(pageCells(s({ state: "check", count: 1 }, [1]))).toEqual(["check", "ok", "ok"]);
     expect(pageCells(s({ state: "converting", done: 1, total: 3 }))).toEqual(["ok", "now", "todo"]);
+  });
+});
+
+describe("page navigation", () => {
+  it("clamps a typed page number and skips missing pages", () => {
+    const pages = [1, 2, 4, 5];
+    expect(jumpTarget(pages, "0")).toBe(1);
+    expect(jumpTarget(pages, " 99 ")).toBe(5);
+    expect(jumpTarget(pages, "4")).toBe(4);
+    expect(jumpTarget(pages, "3")).toBe(2);
+    expect(jumpTarget(pages, "two")).toBeNull();
+    expect(jumpTarget(pages, "")).toBeNull();
+    expect(jumpTarget([], "1")).toBeNull();
+  });
+
+  it("runs queued tasks one at a time and drops cancelled ones", async () => {
+    const enqueue = serialQueue();
+    const ran: number[] = [];
+    let release = () => {};
+    enqueue(() => new Promise<void>((done) => ((release = done), ran.push(1))));
+    const cancel = enqueue(async () => void ran.push(2));
+    enqueue(async () => {
+      throw new Error("a failed render");
+    });
+    enqueue(async () => void ran.push(3));
+    expect(ran).toEqual([1]);
+    cancel();
+    release();
+    await new Promise((r) => setTimeout(r));
+    expect(ran).toEqual([1, 3]);
   });
 });

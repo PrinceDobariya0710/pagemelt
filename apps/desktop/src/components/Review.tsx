@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage } from "../lib/api";
-import { blockKey, documentMarkdown, estimateTokens, nextTarget, openChecks, pageTexts, type Edits } from "../lib/logic";
+import { blockKey, documentMarkdown, estimateTokens, jumpTarget, nextTarget, openChecks, pageTexts, serialQueue, type Edits } from "../lib/logic";
 import { isTyping } from "../lib/tauri";
 import { useFixSaver } from "../lib/useFixSaver";
+import { useStoredFlag } from "../lib/useStoredFlag";
 import type { BlockId, Doc, DocumentSummary } from "../types";
 import { FilesColumn } from "./FilesColumn";
 import type { EditorHandle } from "./MarkdownEditor";
 import { PagePane } from "./PagePane";
 import { ResultPane, type View } from "./ResultPane";
+import { Thumbnails } from "./Thumbnails";
 import { TopBar } from "./TopBar";
 
 type Tab = "files" | "page" | "md";
+
+// Holding an arrow key asks for many pages; only the one being looked at matters.
+const pageImages = serialQueue();
 
 interface Props {
   summary: DocumentSummary;
@@ -33,6 +38,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   const [view, setView] = useState<View>("md");
   const [tab, setTab] = useState<Tab>("md");
   const [copied, setCopied] = useState(false);
+  const [filesOpen, setFilesOpen] = useStoredFlag("pagemelt.files", true);
+  const [thumbs, setThumbs] = useStoredFlag("pagemelt.thumbnails", true);
   const [image, setImage] = useState<{ page: number; url: string | null }>({ page: 0, url: null });
   const editor = useRef<EditorHandle>(null);
   const copiedTimer = useRef(0);
@@ -59,9 +66,12 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   useEffect(() => {
     let live = true;
     if (!page) return;
-    api.pageImageUrl(id, page.number).then((url) => live && setImage({ page: page.number, url }), () => live && setImage({ page: page.number, url: null }));
+    const cancel = pageImages(() =>
+      api.pageImageUrl(id, page.number).then((url) => live && setImage({ page: page.number, url }), () => live && setImage({ page: page.number, url: null })),
+    );
     return () => {
       live = false;
+      cancel();
     };
   }, [id, page?.number]);
   const imageUrl = image.page === shown ? image.url : null;
@@ -88,6 +98,13 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   const step = (by: number) => {
     const target = doc?.pages[at + by];
     if (target) setPageNo(target.number);
+  };
+
+  /** Goes to a typed page number; returns the page now shown. */
+  const jump = (input: string) => {
+    const target = doc && jumpTarget(doc.pages.map((p) => p.number), input);
+    if (target) setPageNo(target);
+    return target || shown;
   };
 
   const next = () => {
@@ -135,13 +152,18 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   };
 
   // Keyboard: effects only to sync with the window, which is outside React.
-  const keys = useRef({ next, confirm, exportDoc, step, hasCheck: check !== null });
-  keys.current = { next, confirm, exportDoc, step, hasCheck: check !== null };
+  const first = () => void jump("1");
+  const last = () => void jump(String(pageCount));
+  const toggleFiles = () => setFilesOpen(!filesOpen);
+  const keys = useRef({ next, confirm, exportDoc, step, first, last, toggleFiles, hasCheck: check !== null });
+  keys.current = { next, confirm, exportDoc, step, first, last, toggleFiles, hasCheck: check !== null };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keys.current;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "e") return e.preventDefault(), void k.exportDoc();
+      // CodeMirror uses Ctrl+B for the cursor on macOS and marks it handled.
+      if (mod && e.key.toLowerCase() === "b" && !e.defaultPrevented) return e.preventDefault(), k.toggleFiles();
       if (mod && e.key.toLowerCase() === "f") return e.preventDefault(), setView("md"), setTab("md"), void window.setTimeout(() => editor.current?.openSearch());
       if (mod || e.altKey || isTyping(e.target)) return;
       const onControl = e.target instanceof HTMLElement && ["BUTTON", "A"].includes(e.target.tagName);
@@ -149,6 +171,8 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
       if (e.key === "Enter" && k.hasCheck && !onControl) return void k.confirm();
       if (e.key === "ArrowLeft" || e.key === "PageUp") return e.preventDefault(), k.step(-1);
       if (e.key === "ArrowRight" || e.key === "PageDown") return e.preventDefault(), k.step(1);
+      if (e.key === "Home") return e.preventDefault(), k.first();
+      if (e.key === "End") return e.preventDefault(), k.last();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -159,11 +183,12 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
   return (
     <>
       <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} />
-      <div className="main" data-tab={tab}>
-        <FilesColumn summaries={summaries} selectedId={id} openCount={checks.length} onPick={onPick} onAdd={onAdd} onNext={next} />
+      <div className="main" data-tab={tab} data-files={filesOpen ? "open" : "closed"}>
+        <FilesColumn summaries={summaries} selectedId={id} openCount={checks.length} open={filesOpen} onToggle={toggleFiles} onPick={onPick} onAdd={onAdd} onNext={next} />
         {page ? (
           <PagePane
             page={page}
+            pageCount={pageCount}
             imageUrl={imageUrl}
             selected={selectedHere}
             layout={layout}
@@ -171,6 +196,10 @@ export function Review({ summary, summaries, settingsOpen, onPick, onAdd, onTogg
             onSelect={selectHere}
             onPrev={at > 0 ? () => step(-1) : undefined}
             onNext={doc && at < doc.pages.length - 1 ? () => step(1) : undefined}
+            onJump={jump}
+            thumbs={thumbs}
+            onThumbs={setThumbs}
+            thumbnails={doc ? <Thumbnails documentId={id} pages={doc.pages} current={at} onPick={setPageNo} /> : null}
           />
         ) : (
           <Waiting name="Original page" summary={summary} className="page" />

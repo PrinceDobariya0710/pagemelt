@@ -168,3 +168,41 @@ export function statusOf(state: JobState): { word: string; icon: StatusIcon } {
 }
 
 export const pageOf = (doc: Doc, n: number): Page | undefined => doc.pages.find((p) => p.number === n);
+
+// ---- Page navigation ------------------------------------------------------------------
+
+/**
+ * The page a typed number leads to: clamped to the pages there are, and a page missing
+ * from the list (it failed or is not converted yet) goes to the nearest one.
+ * Null when the text is not a whole number or there are no pages.
+ */
+export function jumpTarget(numbers: readonly number[], input: string): number | null {
+  if (!/^\s*\d+\s*$/.test(input)) return null;
+  const wanted = Number(input);
+  let best: number | null = null;
+  for (const n of numbers) if (best === null || Math.abs(n - wanted) < Math.abs(best - wanted)) best = n;
+  return best;
+}
+
+/**
+ * Runs tasks one at a time, so a fast scroll cannot pile up page renders.
+ * The returned function drops a task that has not started yet.
+ */
+export function serialQueue() {
+  const waiting: (() => Promise<unknown>)[] = [];
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    for (let task = waiting.shift(); task; task = waiting.shift()) await task().catch(() => {});
+    busy = false;
+  };
+  return (task: () => Promise<unknown>) => {
+    waiting.push(task);
+    void run();
+    return () => {
+      const at = waiting.indexOf(task);
+      if (at >= 0) waiting.splice(at, 1);
+    };
+  };
+}
