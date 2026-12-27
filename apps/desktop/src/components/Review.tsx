@@ -30,11 +30,12 @@ interface Props {
   engine?: EngineChoice;
   onEngine: (engine: EngineChoice) => void;
   onToggleSettings: () => void;
+  onHome: () => void;
   onNotice: (kind: "error" | "info", text: string) => void;
 }
 
 /** One open document: files, original page and result. Remounted per document. */
-export function Review({ summary, library, settingsOpen, engine, onEngine, onToggleSettings, onNotice }: Props) {
+export function Review({ summary, library, settingsOpen, engine, onEngine, onToggleSettings, onHome, onNotice }: Props) {
   const { id } = summary;
   const [doc, setDoc] = useState<Doc | null>(null);
   const [pageNo, setPageNo] = useState(1);
@@ -327,7 +328,7 @@ export function Review({ summary, library, settingsOpen, engine, onEngine, onTog
 
   return (
     <>
-      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onPrevious={previous} position={position} onSummary={() => setShowSummary((s) => !s)} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} engine={engine} onEngine={onEngine} />
+      <TopBar fileName={summary.name} copied={copied} settingsOpen={settingsOpen} onNext={next} onPrevious={previous} position={position} onSummary={() => setShowSummary((s) => !s)} onRerun={convertAgain} onCopy={copy} onExport={exportDoc} onToggleSettings={onToggleSettings} onHome={onHome} engine={engine} onEngine={onEngine} />
       {engine && engine !== summary.engine && (
         <div className="banner" role="status">
           <span>Engine changed — Convert again to use {engineLabel(engine)}</span>

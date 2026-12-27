@@ -15,6 +15,8 @@ interface Props {
   onCopy?: () => void;
   onExport?: () => void;
   onToggleSettings: () => void;
+  /** Back to the start screen, to add new files. */
+  onHome?: () => void;
   /** The engine chosen in Settings, once loaded; the picker is the same setting. */
   engine?: EngineChoice;
   onEngine?: (engine: EngineChoice) => void;
@@ -34,11 +36,14 @@ function EnginePicker({ engine, onEngine }: { engine: EngineChoice; onEngine: (e
   );
 }
 
-export function TopBar({ fileName, copied, settingsOpen, onNext, onPrevious, position, onSummary, onRerun, onCopy, onExport, onToggleSettings, engine, onEngine }: Props) {
+export function TopBar({ fileName, copied, settingsOpen, onNext, onPrevious, position, onSummary, onRerun, onCopy, onExport, onToggleSettings, onHome, engine, onEngine }: Props) {
   const picker = engine && onEngine ? <EnginePicker engine={engine} onEngine={onEngine} /> : null;
   return (
     <header className="top">
-      <div className="brand desk"><Logo />Pagemelt</div>
+      <button type="button" className="brand desk" onClick={onHome} title="Home: add new files">
+        <Logo />
+        Pagemelt
+      </button>
       {fileName === undefined ? (
         <>
           <span style={{ flex: 1 }} />

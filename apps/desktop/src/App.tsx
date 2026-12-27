@@ -31,6 +31,8 @@ export function App() {
   const [picked, setPicked] = useState<DocumentId | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The start screen, shown beside the library even when documents exist.
+  const [home, setHome] = useState(false);
 
   const fail = (e: unknown) => setNotice({ kind: "error", text: errorMessage(e) });
 
@@ -38,8 +40,8 @@ export function App() {
     api.settings().then(setSettings, fail);
   }, []);
 
-  /** New files go to Default unless they were dropped onto a folder. */
-  const add = async (paths: string[], into: FolderId = DEFAULT_FOLDER) => {
+  /** New files go to the folder being viewed, or the one they were dropped onto. */
+  const add = async (paths: string[], into: FolderId = folder) => {
     if (paths.length === 0) return;
     try {
       const added = await api.addFiles(paths, into);
@@ -47,6 +49,7 @@ export function App() {
       if (added[0]) {
         setFolder(into);
         setPicked(added[0].id);
+        setHome(false);
       }
       setNotice(null);
     } catch (e) {
@@ -90,7 +93,7 @@ export function App() {
         tauriEvents.dragDrop.listen(({ payload }) => {
           setDragging(false);
           setDropTarget(null);
-          void addRef.current(payload.paths, droppedOn(payload.position) ?? DEFAULT_FOLDER);
+          void addRef.current(payload.paths, droppedOn(payload.position) ?? undefined);
         }),
       ),
     [],
@@ -107,7 +110,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const current = openDocument(summaries, picked, folder);
+  const current = home ? undefined : openDocument(summaries, picked, folder);
   const theme = settings?.theme === "Light" ? "light" : settings?.theme === "Dark" ? "dark" : undefined;
   const toggleSettings = () => setSettingsOpen((o) => !o);
   /** The top bar's picker; Indra without its models opens Settings, where they download. */
@@ -130,7 +133,10 @@ export function App() {
       if (current) setPicked(current.id);
       setFolder(id);
     },
-    onPick: setPicked,
+    onPick: (id) => {
+      setHome(false);
+      setPicked(id);
+    },
     onAdd: choose,
     onRefresh: refresh,
     onError: (text) => setNotice({ kind: "error", text }),
@@ -155,18 +161,19 @@ export function App() {
             engine={settings?.engine}
             onEngine={chooseEngine}
             onToggleSettings={toggleSettings}
+            onHome={() => setHome(true)}
             onNotice={(kind, text) => setNotice({ kind, text })}
           />
         ) : (
           <>
-            <TopBar settingsOpen={settingsOpen} onToggleSettings={toggleSettings} engine={settings?.engine} onEngine={chooseEngine} />
-            {folders.length > 1 ? (
+            <TopBar settingsOpen={settingsOpen} onToggleSettings={toggleSettings} onHome={() => setHome(true)} engine={settings?.engine} onEngine={chooseEngine} />
+            {folders.length > 1 || summaries.length > 0 ? (
               <div className="main" data-tab="page">
                 <FilesColumn {...library} selectedId={null} openCount={0} open onToggle={() => {}} />
-                <Empty onChoose={choose} />
+                <Empty onChoose={choose} onPaste={() => void paste()} />
               </div>
             ) : (
-              <Empty onChoose={choose} />
+              <Empty onChoose={choose} onPaste={() => void paste()} />
             )}
           </>
         )}
