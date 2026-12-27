@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { DocumentSummary, Folder, FolderContents, FolderId } from "../types";
 
-export type Target = { kind: "file"; doc: DocumentSummary } | { kind: "folder"; folder: Folder; count: number };
+export type Target = { kind: "files"; docs: DocumentSummary[] } | { kind: "folder"; folder: Folder; count: number };
 export interface Ask {
   step: "menu" | "move" | "copy" | "delete";
   target: Target;
@@ -24,13 +24,13 @@ interface Props {
   onStep: (step: Ask["step"]) => void;
   onClose: () => void;
   onRename: (target: Target) => void;
-  onTransfer: (kind: "move" | "copy", doc: DocumentSummary, to: FolderId) => void;
-  onDeleteFile: (doc: DocumentSummary) => void;
+  onTransfer: (kind: "move" | "copy", docs: DocumentSummary[], to: FolderId) => void;
+  onDeleteFiles: (docs: DocumentSummary[]) => void;
   onDeleteFolder: (folder: Folder, contents: FolderContents) => void;
 }
 
 /** The actions of one folder or document, and the questions they need answered. */
-export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTransfer, onDeleteFile, onDeleteFolder }: Props) {
+export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTransfer, onDeleteFiles, onDeleteFolder }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { step, target, at } = ask;
   const menu = step === "menu";
@@ -38,7 +38,10 @@ export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTrans
   const place = menu && at
     ? { left: Math.max(8, Math.min(at.x, window.innerWidth - MENU_W - 8)), top: Math.max(8, Math.min(at.y, window.innerHeight - MENU_H - 8)) }
     : undefined;
-  const name = target.kind === "file" ? target.doc.name : target.folder.name;
+  const docs = target.kind === "files" ? target.docs : [];
+  const many = docs.length > 1;
+  const name = target.kind === "folder" ? target.folder.name : many ? `${docs.length} documents` : (docs[0]?.name ?? "");
+  const count = many ? ` ${docs.length}` : "";
 
   useEffect(() => dialog.current?.showModal(), []);
   // The buttons change with the step; keep focus inside, on the safest one.
@@ -71,32 +74,36 @@ export function LibraryDialog({ ask, folders, onStep, onClose, onRename, onTrans
         <>
           <p id="library-ask" className="menu-title clip">{name}</p>
           <div role="menu" aria-labelledby="library-ask">
-            {target.kind === "file" && item("Move to…", () => onStep("move"))}
-            {target.kind === "file" && item("Copy to…", () => onStep("copy"))}
-            {item("Rename", run(() => onRename(target)))}
+            {target.kind === "files" && item(`Move${count} to…`, () => onStep("move"))}
+            {target.kind === "files" && item(`Copy${count} to…`, () => onStep("copy"))}
+            {!many && item("Rename", run(() => onRename(target)))}
             <hr />
-            {item("Delete…", () => onStep("delete"), true)}
+            {item(`Delete${count}…`, () => onStep("delete"), true)}
           </div>
         </>
       )}
-      {(step === "move" || step === "copy") && target.kind === "file" && (
+      {(step === "move" || step === "copy") && target.kind === "files" && (
         <>
-          <p id="library-ask">{step === "move" ? "Move" : "Copy"} “{name}” to</p>
+          <p id="library-ask">{step === "move" ? "Move" : "Copy"} {many ? name : `“${name}”`} to</p>
           <div className="choices">
             {cancel}
-            {folders.filter((f) => f.id !== target.doc.folder).map((f) => (
-              <button key={f.id} type="button" className="outline clip" onClick={run(() => onTransfer(step, target.doc, f.id))}>{f.name}</button>
+            {folders.filter((f) => f.id !== docs[0]?.folder).map((f) => (
+              <button key={f.id} type="button" className="outline clip" onClick={run(() => onTransfer(step, docs, f.id))}>{f.name}</button>
             ))}
           </div>
           {folders.length < 2 && <p>Make a folder first.</p>}
         </>
       )}
-      {step === "delete" && target.kind === "file" && (
+      {step === "delete" && target.kind === "files" && (
         <>
-          <p id="library-ask">Delete “{name}” from Pagemelt? Its Markdown and your edits are removed. The PDF on your disk is not deleted.</p>
+          <p id="library-ask">
+            {many
+              ? `Delete ${name} from Pagemelt? Their Markdown and your edits are removed. The PDFs on your disk are not deleted.`
+              : `Delete “${name}” from Pagemelt? Its Markdown and your edits are removed. The PDF on your disk is not deleted.`}
+          </p>
           <div className="choices">
             {cancel}
-            {button("Delete", run(() => onDeleteFile(target.doc)), "solid")}
+            {button("Delete", run(() => onDeleteFiles(docs)), "solid")}
           </div>
         </>
       )}
