@@ -3,6 +3,7 @@
 //!
 //! This is the only crate allowed `unsafe`, and every use needs a `// SAFETY:` comment.
 
+mod escape;
 mod liteparse_reader;
 mod structure_ocr;
 mod text_blocks;

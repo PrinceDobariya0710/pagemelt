@@ -1,6 +1,8 @@
 //! `PdfReader` over LiteParse: the whole text layer is parsed once at open;
 //! rendering reopens the file per call (PDFium handles are not kept).
 
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use image::{ImageFormat, imageops::FilterType};
@@ -51,8 +53,34 @@ fn config() -> LiteParseConfig {
     }
 }
 
+/// PDF readers accept up to 1024 bytes of junk before the header.
+fn has_pdf_header(start: &[u8]) -> bool {
+    start
+        .windows(5)
+        .take(1025)
+        .any(|w| w == b"%PDF-".as_slice())
+}
+
+/// LiteParse picks a converter by extension and can spawn LibreOffice, so it only
+/// gets files that have both a PDF header and a `.pdf` name.
+fn require_pdf(path: &Path) -> Result<(), EngineError> {
+    let mut start = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(1024 + 5).read_to_end(&mut start))
+        .map_err(pdf_err)?;
+    let named_pdf = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if named_pdf && has_pdf_header(&start) {
+        Ok(())
+    } else {
+        Err(EngineError::Pdf("not a PDF file".into()))
+    }
+}
+
 impl LiteParseReader {
     pub(crate) fn open(path: &Path) -> Result<Self, EngineError> {
+        require_pdf(path)?;
         let path = path
             .to_str()
             .ok_or_else(|| EngineError::Pdf("path is not UTF-8".into()))?
@@ -139,5 +167,32 @@ impl PdfReader for LiteParseReader {
             height,
             rgb: img.into_raw(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pdf_files_reach_liteparse() {
+        let dir = std::env::temp_dir().join(format!("pagemelt-header-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        for (name, bytes) in [
+            ("x.pdf", b"PK\x03\x04\x14\x00zip".as_slice()),
+            ("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            // liteparse converts by extension, so a PDF header is not enough.
+            ("x.docx", b"%PDF-1.7\n"),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).expect("write");
+            let err = LiteParseReader::open(&path).expect_err(name);
+            assert!(err.to_string().contains("not a PDF file"), "{name}: {err}");
+        }
+        let late = [vec![b' '; 1024], b"%PDF-1.7".to_vec()].concat();
+        assert!(has_pdf_header(b"%PDF-1.7\n"));
+        assert!(has_pdf_header(&late));
+        assert!(!has_pdf_header(&[b" ".to_vec(), late].concat()));
+        std::fs::remove_dir_all(&dir).expect("clean up");
     }
 }

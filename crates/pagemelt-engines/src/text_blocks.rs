@@ -12,6 +12,8 @@ use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
 use pagemelt_core::engine::TextLayer;
 use pagemelt_core::limits::MAX_TABLE_SPAN;
 
+use crate::escape::escape_text;
+
 /// The core text layer of one parsed page: blocks plus character counts for the router.
 pub(crate) fn page_text_layer(page: &ParsedPage) -> TextLayer {
     let (w, h) = (page.page_width, page.page_height);
@@ -25,7 +27,7 @@ pub(crate) fn page_text_layer(page: &ParsedPage) -> TextLayer {
     if blocks.is_empty() && !page.markdown.trim().is_empty() {
         blocks.push(text_block(
             BlockKind::Paragraph,
-            page.markdown.clone(),
+            escape_text(&page.markdown),
             None,
         ));
     }
@@ -48,7 +50,9 @@ fn text_block(kind: BlockKind, markdown: String, bbox: Option<BBox>) -> Block {
 
 /// `None` for blocks that carry nothing to show (rules, empty text).
 fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
-    let text = b.text.as_deref().unwrap_or("").trim();
+    // LiteParse's own `<u>`/`<sup>` tags are escaped too: in its output they cannot
+    // be told apart from the same characters written in the document.
+    let text = escape_text(b.text.as_deref().unwrap_or("").trim());
     let (kind, markdown) = match b.kind.as_str() {
         "heading" if !text.is_empty() => {
             let level = b.level.unwrap_or(1).clamp(1, 6);
@@ -57,18 +61,18 @@ fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
                 format!("{} {text}", "#".repeat(level.into())),
             )
         }
-        "paragraph" if !text.is_empty() => (BlockKind::Paragraph, text.to_owned()),
+        "paragraph" if !text.is_empty() => (BlockKind::Paragraph, text),
         "list_item" if !text.is_empty() => {
             let indent = "  ".repeat(b.level.unwrap_or(1).saturating_sub(1).into());
             let marker = match (b.ordered, b.marker.as_deref()) {
-                (Some(true), Some(m)) => m,
-                _ => "-",
+                (Some(true), Some(m)) => escape_text(m),
+                _ => "-".to_owned(),
             };
             (BlockKind::ListItem, format!("{indent}{marker} {text}"))
         }
         "code" | "grid_fallback" => {
             let lines = b.lines.as_deref()?.join("\n");
-            (BlockKind::Paragraph, format!("```\n{lines}\n```"))
+            (BlockKind::Paragraph, fenced(&lines))
         }
         "table" | "merged_table" => (BlockKind::Table, table_markdown(b)?),
         "figure" => {
@@ -87,6 +91,13 @@ fn block(b: &LayoutBlock, page_w: f32, page_h: f32) -> Option<Block> {
     ))
 }
 
+/// A code block whose fence no backtick run inside `code` can close.
+fn fenced(code: &str) -> String {
+    let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat((longest + 1).max(3));
+    format!("{fence}\n{code}\n{fence}")
+}
+
 /// A rectangle in page points as page fractions; `None` when empty or not on the page.
 fn fraction(r: &Rect, page_w: f32, page_h: f32) -> Option<BBox> {
     if !(page_w > 0.0 && page_h > 0.0) {
@@ -103,7 +114,7 @@ fn fraction(r: &Rect, page_w: f32, page_h: f32) -> Option<BBox> {
 }
 
 fn cell_text(c: &LayoutCell) -> String {
-    c.text.replace('|', "\\|").replace('\n', " ")
+    escape_text(&c.text).replace('|', "\\|").replace('\n', " ")
 }
 
 /// A pipe table for plain tables, HTML for merged cells or tables without a header row.
@@ -158,18 +169,15 @@ fn table_markdown(b: &LayoutBlock) -> Option<String> {
                     u32::from(n).min(MAX_TABLE_SPAN)
                 ));
             }
-            html.push_str(&format!(">{}</{tag}>", escape_html(&c.text)));
+            html.push_str(&format!(
+                ">{}</{tag}>",
+                escape_text(&c.text).replace('\n', " ")
+            ));
         }
         html.push_str("</tr>");
     }
     html.push_str("</table>");
     Some(html)
-}
-
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -228,6 +236,29 @@ mod tests {
     }
 
     #[test]
+    fn document_text_cannot_become_html() {
+        let p = lb(r#"{"kind":"paragraph","text":"<img src=x onerror=alert(1)> and a < b, R&D"}"#);
+        assert_eq!(
+            block(&p, 612.0, 792.0).map(|b| b.markdown).as_deref(),
+            Some("&lt;img src=x onerror=alert(1)> and a < b, R&D")
+        );
+        let t = lb(r#"{"kind":"table","header":[{"text":"<b>|"}],"rows":[]}"#);
+        assert_eq!(
+            table_markdown(&t).as_deref(),
+            Some("| &lt;b>\\| |\n| --- |")
+        );
+    }
+
+    #[test]
+    fn code_fence_is_longer_than_any_backtick_run_inside() {
+        let c = lb(r#"{"kind":"code","lines":["```","<script>"]}"#);
+        assert_eq!(
+            block(&c, 612.0, 792.0).map(|b| b.markdown).as_deref(),
+            Some("````\n```\n<script>\n````")
+        );
+    }
+
+    #[test]
     fn plain_table_is_a_pipe_table() {
         let t = lb(
             r#"{"kind":"table","header":[{"text":"A"},{"text":"B|"}],"rows":[[{"text":"1"},{"text":"2"}]]}"#,
@@ -241,10 +272,10 @@ mod tests {
     #[test]
     fn merged_table_caps_spans() {
         let t = lb(
-            r#"{"kind":"merged_table","header_rows":1,"rows":[[{"text":"x<","colspan":60000}],[{"text":"y","rowspan":2}]]}"#,
+            r#"{"kind":"merged_table","header_rows":1,"rows":[[{"text":"x<y","colspan":60000}],[{"text":"y","rowspan":2}]]}"#,
         );
         let html = table_markdown(&t).expect("html");
-        assert!(html.contains(r#"<th colspan="1000">x&lt;</th>"#), "{html}");
+        assert!(html.contains(r#"<th colspan="1000">x&lt;y</th>"#), "{html}");
         assert!(html.contains(r#"<td rowspan="2">y</td>"#), "{html}");
     }
 }

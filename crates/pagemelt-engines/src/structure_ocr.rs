@@ -10,6 +10,8 @@ use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
 use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
 use pagemelt_core::limits::MAX_TABLE_SPAN;
 
+use crate::escape::escape_text;
+
 const ENGINE_NAME: &str = "PP-OCRv6";
 
 pub(crate) struct StructureOcr {
@@ -136,6 +138,7 @@ fn title_level(text: &str) -> u8 {
 
 fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Option<String> {
     let text = e.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let text = text.map(escape_text);
     match kind {
         BlockKind::Table => {
             let html = result
@@ -143,7 +146,7 @@ fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Opt
                 .iter()
                 .find(|t| t.bbox.iou(&e.bbox) > 0.5)
                 .and_then(|t| t.html_structure.as_deref())?;
-            Some(cap_spans(table_only(html)))
+            Some(clean_table(html))
         }
         BlockKind::Figure => Some("![Figure]()".to_owned()),
         BlockKind::Formula => {
@@ -151,7 +154,7 @@ fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Opt
                 .formulas
                 .iter()
                 .find(|f| f.bbox.iou(&e.bbox) > 0.5)
-                .map(|f| f.latex.as_str())
+                .map(|f| escape_text(&f.latex))
                 .or(text)?;
             Some(format!("$${}$$", latex.trim_matches('$')))
         }
@@ -162,34 +165,109 @@ fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Opt
                 .collect::<Vec<_>>()
                 .join("\n")
         }),
-        _ => text.map(str::to_owned),
+        _ => text,
     }
 }
 
-/// The `<table>...</table>` part of a model's HTML, without any `<html><body>` wrapper.
-fn table_only(html: &str) -> &str {
-    match (html.find("<table"), html.rfind("</table>")) {
-        (Some(a), Some(b)) if a < b => &html[a..b + "</table>".len()],
-        _ => html,
-    }
-}
+const TABLE_TAGS: [&str; 6] = ["table", "thead", "tbody", "tr", "td", "th"];
 
-/// Caps every `rowspan="N"` and `colspan="N"` at [`MAX_TABLE_SPAN`], so a bad model
-/// output cannot ask a renderer for a huge grid.
-fn cap_spans(html: &str) -> String {
-    const KEY: &str = "span=\"";
+/// Rebuilds a model's table HTML, which may carry document text verbatim: only table
+/// tags and numeric spans (capped at [`MAX_TABLE_SPAN`]) survive, all else is escaped text.
+fn clean_table(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
-    while let Some(i) = rest.find(KEY) {
-        let (head, tail) = rest.split_at(i + KEY.len());
-        out.push_str(head);
-        let digits = tail.bytes().take_while(u8::is_ascii_digit).count();
-        let n: u32 = tail[..digits].parse().unwrap_or(MAX_TABLE_SPAN);
-        out.push_str(&n.min(MAX_TABLE_SPAN).to_string());
-        rest = &tail[digits..];
+    while !rest.is_empty() {
+        if let Some((tag, after)) = split_tag(rest) {
+            rest = after;
+            let (closing, tag) = match tag.strip_prefix('/') {
+                Some(t) => (true, t),
+                None => (false, tag),
+            };
+            let name_end = tag
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap_or(tag.len());
+            let name = tag[..name_end].to_ascii_lowercase();
+            if TABLE_TAGS.contains(&name.as_str()) {
+                if closing {
+                    out.push_str(&format!("</{name}>"));
+                } else {
+                    out.push_str(&format!("<{name}{}>", spans(&tag[name_end..])));
+                }
+            } else if !closing && (name == "script" || name == "style") {
+                // Their content is code, not table text.
+                let end = rest.to_ascii_lowercase().find(&format!("</{name}"));
+                rest = &rest[end.unwrap_or(rest.len())..];
+            }
+            continue;
+        }
+        // Text up to the next `<`; a `<` that opens no tag is part of the text.
+        let first = rest.chars().next().map_or(1, char::len_utf8);
+        let end = rest[first..].find('<').map_or(rest.len(), |i| i + first);
+        let mut text = rest[..end].to_owned();
+        rest = &rest[end..];
+        // A `<` split from its tag name must be joined before escaping.
+        while !rest.is_empty() && split_tag(rest).is_none() {
+            let end = rest[1..].find('<').map_or(rest.len(), |i| i + 1);
+            text.push_str(&rest[..end]);
+            rest = &rest[end..];
+        }
+        if !text.trim().is_empty() {
+            // A blank line would end the HTML block, so newlines become spaces.
+            out.push_str(&escape_text(&decode(&text)).replace('\n', " "));
+        }
     }
-    out.push_str(rest);
     out
+}
+
+/// Splits `<...>` off the front: the inside of the tag, and what follows it.
+/// `None` when `html` does not start with a complete tag.
+fn split_tag(html: &str) -> Option<(&str, &str)> {
+    let inner = html.strip_prefix('<')?;
+    if !inner.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c)) {
+        return None;
+    }
+    let mut quote = None;
+    let mut previous = ' ';
+    for (i, c) in inner.char_indices() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '>' => return Some((&inner[..i], &inner[i + 1..])),
+            None if previous == '=' && (c == '"' || c == '\'') => quote = Some(c),
+            None => {}
+        }
+        previous = c;
+    }
+    None
+}
+
+/// The numeric `colspan`/`rowspan` attributes of a tag, capped.
+fn spans(attributes: &str) -> String {
+    let mut out = String::new();
+    for attribute in attributes.split_ascii_whitespace() {
+        let Some((name, value)) = attribute.split_once('=') else {
+            continue;
+        };
+        let name = name.to_ascii_lowercase();
+        let value = value.trim_matches(['"', '\'', '/']);
+        let numeric = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+        if numeric && (name == "colspan" || name == "rowspan") {
+            // Only overflow can fail to parse here.
+            let n = value.parse().unwrap_or(MAX_TABLE_SPAN).min(MAX_TABLE_SPAN);
+            out.push_str(&format!(" {name}=\"{n}\""));
+        }
+    }
+    out
+}
+
+/// The few entities the model may emit; `&amp;` last so nothing is decoded twice.
+fn decode(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
 }
 
 /// Mean recognition confidence of the OCR lines whose centre lies inside the element.
@@ -239,19 +317,12 @@ mod tests {
     }
 
     #[test]
-    fn spans_are_capped() {
-        let html = r#"<table><tr><td colspan="2">a</td><td rowspan="99999999999">b</td><td colspan="5000">c</td></tr></table>"#;
-        let out = cap_spans(html);
-        assert!(out.contains(r#"colspan="2""#));
-        assert!(out.contains(r#"rowspan="1000""#));
-        assert!(out.contains(r#"colspan="1000""#));
-    }
-
-    #[test]
-    fn wrapper_is_stripped() {
+    fn table_html_is_rebuilt_from_allowed_tags_and_escaped_text() {
+        let html = r#"<html><body><table><tr><td onclick="x>y"><img src=x onerror=1>13,500</td><script>bad()</script><TD colspan="99999" rowspan=2>a &lt;b&gt; &amp; c < d</TD><th colspan="x&quot;">R&D
+</th></tr></table></body></html>"#;
         assert_eq!(
-            table_only("<html><body><table><tr></tr></table></body></html>"),
-            "<table><tr></tr></table>"
+            clean_table(html),
+            r#"<table><tr><td>13,500</td><td colspan="1000" rowspan="2">a &lt;b> & c < d</td><th>R&D </th></tr></table>"#
         );
     }
 }

@@ -23,9 +23,18 @@ fn table_pdfs() -> Vec<PathBuf> {
 }
 
 fn models() -> Option<PathBuf> {
-    let dir = std::env::var_os("PAGEMELT_TEST_MODELS")
-        .map_or_else(|| PathBuf::from(format!("{MAIN}/models")), PathBuf::from);
+    let dir = std::env::var_os("PAGEMELT_TEST_MODELS").map_or_else(default_models, PathBuf::from);
     dir.join("slanet_plus.onnx").is_file().then_some(dir)
+}
+
+/// `models/` at the workspace root; a git worktree has none, so fall back to the main checkout.
+fn default_models() -> PathBuf {
+    let local = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../models"));
+    if local.is_dir() {
+        local
+    } else {
+        PathBuf::from("/Users/princekumar/Desktop/code/repo/pagemelt/models")
+    }
 }
 
 fn page1() -> PageNumber {
