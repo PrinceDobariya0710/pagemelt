@@ -66,12 +66,6 @@ pub fn run() {
                 SettingsStore::load(&paths.app_config_dir()?, &paths.home_dir()?),
                 sink,
             ));
-            if let Some(p) = std::env::var_os("PM_VERIFY") {
-                eprintln!(
-                    "verify: {:?}",
-                    backend.add_files(vec![p.into()]).map(|v| v.len())
-                );
-            }
             app.manage(backend);
             Ok(())
         })

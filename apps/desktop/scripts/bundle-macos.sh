@@ -4,6 +4,9 @@
 #
 # shortcut: Apple silicon only, ad-hoc signed and not notarised; real signing,
 # Intel, Linux and Windows packaging are phase 4.
+# shortcut: entitlements.plist turns library validation off so the ad-hoc signed
+# app can load libpdfium.dylib; sign with a Developer ID and drop the
+# entitlement before public release.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
