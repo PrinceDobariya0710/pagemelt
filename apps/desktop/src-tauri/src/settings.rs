@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use crate::model::{AppError, Settings, Theme};
+use crate::model::{AppError, Settings, Theme, default_chandra_endpoint};
 
 #[derive(Debug)]
 pub struct SettingsStore {
@@ -27,6 +27,7 @@ impl SettingsStore {
                     .to_string(),
                 language: Default::default(),
                 engine: Default::default(),
+                chandra_endpoint: default_chandra_endpoint(),
             });
         Self {
             file,

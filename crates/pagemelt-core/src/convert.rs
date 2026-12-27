@@ -26,7 +26,7 @@ pub fn convert_page(
     let (width_pt, height_pt) = reader.page_size(page)?;
     // OCR of every page never looks at the text layer, so a broken one cannot fail it.
     let layer = match choice {
-        EngineChoice::OcrEveryPage => None,
+        EngineChoice::OcrEveryPage | EngineChoice::Chandra => None,
         EngineChoice::Auto | EngineChoice::TextLayerOnly => Some(reader.text_layer(page)?),
     };
     let poor = layer
@@ -207,6 +207,8 @@ mod tests {
     #[test]
     fn ocr_every_page_ignores_a_good_text_layer() {
         let (page, renders) = run(DIGITAL, EngineChoice::OcrEveryPage);
+        assert_eq!((page.source, renders), (PageSource::Ocr, 1));
+        let (page, renders) = run(DIGITAL, EngineChoice::Chandra);
         assert_eq!((page.source, renders), (PageSource::Ocr, 1));
     }
 }
