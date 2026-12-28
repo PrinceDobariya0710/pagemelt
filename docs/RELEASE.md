@@ -44,12 +44,14 @@ Every installer carries the light models, PDFium and the worker, so it works off
 All building happens in GitHub Actions, not on a laptop.
 
 1. A tag `v0.1.0` starts `.github/workflows/release.yml`.
-2. A matrix job runs on `macos-14` (arm64), `windows-latest` and `ubuntu-22.04`. Each job fetches the models with `scripts/fetch-models.sh` (SHA-256 checked), builds the worker, copies PDFium, and runs `tauri-apps/tauri-action` to build the installers.
-3. Ubuntu 22.04 is the oldest supported base, so the `.deb` and AppImage run on 22.04 and newer.
-4. Each job smoke-tests its build: start the CLI on a small committed PDF and compare the Markdown.
+2. A matrix job runs on `macos-15` (arm64; GitHub has retired `macos-14`), `windows-latest` and `ubuntu-22.04`. Each job runs `apps/desktop/scripts/bundle-<system>`: `prepare-bundle.sh` fetches the models (SHA-256 checked), builds the worker and copies PDFium, then `pnpm tauri build` makes the installers. The version comes from the tag.
+3. Ubuntu 22.04 is the oldest supported base, so the `.deb` and AppImage run on 22.04 and newer. The ONNX Runtime that `ort` downloads needs a newer glibc, so the Linux bundle carries Microsoft's build of the same version; change both together.
+4. Each job smoke-tests its installers: install them, convert `apps/desktop/scripts/smoke/smoke.pdf` with the installed worker, models and PDFium, and compare the Markdown. It does not open the app's window.
 5. The workflow creates a **draft** release with all files and `SHA256SUMS.txt`. Wins reviews it and publishes it.
 
-Pin every action to a commit SHA (already on the to-do list).
+Pull requests that touch packaging run the same build and keep the installers as workflow artifacts for five days, without a release.
+
+Every action is pinned to a commit SHA.
 
 ## Updates
 

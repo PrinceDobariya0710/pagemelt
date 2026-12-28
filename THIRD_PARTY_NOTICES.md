@@ -4,7 +4,7 @@ Pagemelt builds on the work below. Pagemelt is not affiliated with any of these 
 
 This list is kept by hand until releases start. From phase 4 it is generated from `Cargo.lock` and `pnpm-lock.yaml`, and every bundled model file is listed with its licence and hash.
 
-## Engines and models in the macOS preview
+## Engines and models in the desktop app
 
 | Component | Maker | Licence | Status |
 | --- | --- | --- | --- |
@@ -12,7 +12,8 @@ This list is kept by hand until releases start. From phase 4 it is generated fro
 | [PDFium](https://pdfium.googlesource.com/pdfium/) | Google and contributors | BSD-3-Clause / Apache 2.0 | Included, through LiteParse; its licence files ship in the app |
 | [oar-ocr](https://github.com/greatv/oar-ocr) 0.12 | greatv | Apache 2.0 | Included |
 | PP-OCRv6 small (detection, recognition), PP-DocLayout-S, PP-LCNet table classifier, SLANet+ | [PaddlePaddle](https://github.com/PaddlePaddle/PaddleOCR) | Apache 2.0 | Included, default OCR, layout and table models |
-| [ONNX Runtime](https://onnxruntime.ai) (through `ort` 2.0.0-rc.15) | Microsoft | MIT | Included |
+| [ONNX Runtime](https://onnxruntime.ai) (through `ort` 2.0.0-rc.15) | Microsoft | MIT | Included; the Linux files carry Microsoft's own build with its notices |
+| [Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | Microsoft | Visual Studio redistributable terms | Windows installers only |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) and tessdata | Tesseract contributors | Apache 2.0 | Planned language packs |
 | [ureq](https://github.com/algesten/ureq) | its authors | MIT or Apache 2.0 | Used to download models the user asks for |
 

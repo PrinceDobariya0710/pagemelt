@@ -902,6 +902,9 @@ impl Worker {
         wrap.wrap(process_wrap::std::ProcessGroup::leader());
         #[cfg(windows)]
         wrap.wrap(process_wrap::std::JobObject);
+        // CREATE_NO_WINDOW: the desktop app has no console, so Windows would open one per worker.
+        #[cfg(windows)]
+        wrap.wrap(process_wrap::std::CreationFlags(0x0800_0000));
         let mut child = wrap.spawn()?;
         let pid = Pid::from_u32(child.id());
         let stdout = child

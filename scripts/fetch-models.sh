@@ -18,7 +18,8 @@ FILES=(
   "table_structure_dict_ch.txt|v0.3.0|68d344a84b726e043f390122240ff2b2ced2949b2a80ce9b61ae955054d190ef"
 )
 
-sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+# Git Bash on Windows has only sha256sum; older macOS has only shasum.
+sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
 mkdir -p "$DEST"
 for entry in "${FILES[@]}"; do
   IFS='|' read -r name tag want <<<"$entry"

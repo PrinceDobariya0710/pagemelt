@@ -49,7 +49,6 @@ Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supp
 
 - **Windows: "Windows protected your PC".** Unsigned builds trigger SmartScreen. Choose **More info → Run anyway**.
 - **Windows: blank window.** Pagemelt needs the Microsoft Edge WebView2 Runtime. It comes with Windows 11, and the installer adds it on Windows 10; otherwise install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
-- **Windows: "VCRUNTIME140.dll was not found".** Install the [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 - **Linux: the AppImage does not start.** Ubuntu 22.04 and newer need FUSE 2: `sudo apt install libfuse2` (on 24.04: `libfuse2t64`). Then `chmod +x Pagemelt_*.AppImage`.
 - **Linux: missing `libwebkit2gtk-4.1` or `libgtk-3`.** Install the `.deb` with `sudo apt install ./Pagemelt_*.deb`, which pulls them in, or install `libwebkit2gtk-4.1-0 libgtk-3-0` yourself.
 
@@ -126,7 +125,13 @@ pnpm -C apps/desktop install
 pnpm -C apps/desktop tauri dev   # desktop app
 ```
 
-To build the macOS app and `.dmg` (Apple silicon): `bash apps/desktop/scripts/bundle-macos.sh`. The output is in `target/release/bundle/dmg/`.
+To build the installers, run the script for your system. The output is in `target/release/bundle/`.
+
+| System | Script | Files |
+| --- | --- | --- |
+| macOS (Apple silicon) | `bash apps/desktop/scripts/bundle-macos.sh` | `.dmg` |
+| Windows (x64) | `pwsh apps/desktop/scripts/bundle-windows.ps1` | `-setup.exe`, `.msi` |
+| Ubuntu 22.04 (x64) | `bash apps/desktop/scripts/bundle-linux.sh` | `.deb`, `.AppImage` |
 
 ## Repository layout
 
