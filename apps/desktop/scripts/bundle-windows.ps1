@@ -19,4 +19,9 @@ $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | S
 if (-not $crt) { throw "no Visual C++ runtime under $vs/VC/Redist" }
 Copy-Item "$crt/*.dll" src-tauri/bundle-resources/
 
+# `ort` drops DirectML.dll here and the .msi takes every DLL it finds in this folder.
+# Windows 10 2004 and later have their own copy, which the .exe already relies on.
+$target = $env:CARGO_TARGET_DIR ?? '../../target'
+Remove-Item "$target/release/DirectML.dll" -ErrorAction Ignore
+
 pnpm tauri build --config src-tauri/tauri.bundle.conf.json --config src-tauri/bundle-version.conf.json --bundles nsis,msi
