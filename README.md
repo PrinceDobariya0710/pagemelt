@@ -2,23 +2,39 @@
 
 Turn PDFs into clean, AI-ready Markdown you can check and trust. A free, offline desktop app for Windows, macOS and Linux. No GPU, Python or Docker needed.
 
-> **Status: first macOS preview (phases 2–3).** The desktop app works on Macs with Apple silicon (M1 or later). Intel Macs, Windows and Linux come later. The quality benchmark (phase 1) still runs before a public release. Sections marked *planned* do not work yet.
+> **Status: preview for macOS, Windows and Linux (phases 2–3).** There is no public release yet: the quality benchmark (phase 1) runs first. The Windows and Linux installers are new. They install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
 
-## Install on macOS (Apple silicon)
+## Install
 
-1. Open `Pagemelt_0.0.0_aarch64.dmg` and drag **Pagemelt** to **Applications**.
-2. The preview is not yet signed with an Apple Developer ID, so macOS blocks it on first open. Run once in Terminal:
-   ```sh
-   xattr -cr /Applications/Pagemelt.app
-   ```
-3. Open Pagemelt and drop a PDF.
+Pick the file for your system. The preview files are not signed yet, so macOS and Windows show a warning the first time.
 
-Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supported yet: the ONNX Runtime build Pagemelt uses ships for Apple silicon only.
+| System | File | Needs |
+| --- | --- | --- |
+| macOS | `Pagemelt_<version>_aarch64.dmg` | Apple silicon (M1 or later), macOS 13.4 or later |
+| Windows | `Pagemelt_<version>_x64-setup.exe` (or `_x64_en-US.msi` for managed installs) | 64-bit Intel or AMD PC, Windows 10 (version 2004 or later) or 11 |
+| Ubuntu, Debian | `Pagemelt_<version>_amd64.deb` | 64-bit Intel or AMD PC, Ubuntu 22.04 or later |
+| Other Linux | `Pagemelt_<version>_amd64.AppImage` | 64-bit Intel or AMD PC, glibc 2.35 or later |
+
+**macOS:** open the `.dmg` and drag **Pagemelt** to **Applications**. macOS blocks the first start, so run this once in Terminal:
+
+```sh
+xattr -cr /Applications/Pagemelt.app
+```
+
+**Windows:** run the `-setup.exe`. If SmartScreen says "Windows protected your PC", choose **More info → Run anyway**.
+
+**Ubuntu and Debian:** in the download folder, run `sudo apt install ./Pagemelt_*.deb`.
+
+**Other Linux:** run `chmod +x Pagemelt_*.AppImage`, then open the file.
+
+Then open Pagemelt and drop a PDF. The app works offline from the first start; on Windows 10, the installer may download Microsoft's WebView2 first.
+
+Intel Macs are not supported yet: the ONNX Runtime build Pagemelt uses ships for Apple silicon only.
 
 ## What works today
 
-- **Convert:** drag, choose (`O`) or paste (`⌘V`) PDFs. Pages appear as they finish. A bad file cannot crash the app; parsing runs in a separate process.
-- **Review side by side:** the original page, thumbnails and the Markdown. Drag the dividers to resize; hide the page or the Markdown (`⌘⇧1`, `⌘⇧2`).
+- **Convert:** drag, choose (`O`) or paste (`⌘V`, or `Ctrl+V` on Windows and Linux) PDFs. Pages appear as they finish. A bad file cannot crash the app; parsing runs in a separate process.
+- **Review side by side:** the original page, thumbnails and the Markdown. Drag the dividers to resize; hide the page or the Markdown (`⌘⇧1`, `⌘⇧2`; `Ctrl+Shift` on Windows and Linux).
 - **Places to check:** "Next to check" (`N`) jumps through doubtful text, broken tables and currency signs the PDF lost (such as ₹), with "Fix all" for repeats.
 - **Edit and export:** edit Markdown in place, preview it with tables, copy or export `.md`. Every page is marked `*Page N of T*` … `*End of page N of T*` so AI models know where pages start and end.
 - **Library:** folders (move, copy, rename, delete), multi-select, and a summary with the tokens saved compared with sending the PDF to an AI model.
@@ -31,7 +47,7 @@ Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supp
 
 **macOS says the app is not supported on this Mac.** This preview needs an Apple silicon Mac (M1 or later) with macOS 13.4 or later. Intel Macs are not supported yet.
 
-**"This file could not be converted: worker exited unexpectedly".** The app's worker or models are missing, usually after copying the app while it was still running from the installer. Quit Pagemelt, eject the installer, drag the app to Applications again, and reopen it. If one PDF keeps failing, it may be damaged or password-protected; other files still work.
+**"This file could not be converted: worker exited unexpectedly".** The app's worker or models are missing, for example after copying a Mac app while it was still running from the installer. Quit Pagemelt and install it again; on a Mac, eject the installer first. If one PDF keeps failing, it may be damaged or password-protected; other files still work.
 
 **Indra download fails or stops.** It needs an internet connection to Hugging Face (89 MB for Indra OCR, 1 MB for Indra Tiny). A proxy or firewall can block it. Try again from Settings; a partial or changed file fails its checksum and is never used.
 
@@ -45,7 +61,7 @@ Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supp
 | Windows | `%APPDATA%\dev.pagemelt.app\library` |
 | Linux | `~/.local/share/dev.pagemelt.app/library` |
 
-### Windows and Linux (coming beta)
+### Windows and Linux
 
 - **Windows: "Windows protected your PC".** Unsigned builds trigger SmartScreen. Choose **More info → Run anyway**.
 - **Windows: blank window.** Pagemelt needs the Microsoft Edge WebView2 Runtime. It comes with Windows 11, and the installer adds it on Windows 10; otherwise install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
