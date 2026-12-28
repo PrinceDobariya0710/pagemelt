@@ -24,8 +24,8 @@ use crate::settings::SettingsStore;
 /// debug builds and from the bundle's resources in release builds.
 /// `PAGEMELT_WORKER` and `PAGEMELT_MODELS` override both.
 ///
-/// Release bundles are made by `scripts/bundle-macos.sh`, which also puts PDFium
-/// in the resources.
+/// Release bundles are made by `scripts/bundle-*`, which also put PDFium in the
+/// resources.
 ///
 /// # Errors
 /// When this program's own path cannot be read.

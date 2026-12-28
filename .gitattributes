@@ -1,0 +1,4 @@
+# Git Bash on Windows cannot run CRLF scripts, and the smoke test compares bytes.
+*.sh text eol=lf
+apps/desktop/scripts/smoke/* text eol=lf
+*.pdf binary
