@@ -69,8 +69,8 @@ Network use is opt-in, so the app never checks for updates by itself.
 
 ## Order of work
 
-1. `bundle-windows.ps1` and `bundle-linux.sh`, matching `bundle-macos.sh`.
-2. `release.yml` producing draft releases with checksums; try it on a `v0.1.0-beta.1` tag in the private repo.
+1. Done: `bundle-windows.ps1` and `bundle-linux.sh`, matching `bundle-macos.sh`.
+2. `release.yml` producing draft releases with checksums. The builds pass; the draft step still needs its first try, on a `v0.1.0-beta.1` tag in the private repo.
 3. Friends test the Windows and Linux files; fix what breaks.
 4. Run exit test 1. Go public with the PLAN.md checklist.
 5. Publish `v0.1.0-beta.1`; add the Homebrew tap.
