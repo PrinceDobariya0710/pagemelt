@@ -66,9 +66,11 @@ jobs:
       - name: Build installers (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          apps/desktop/scripts/bundle-windows.ps1
-          apps/desktop/scripts/bundle-msix.ps1
+        run: apps/desktop/scripts/bundle-windows.ps1
+      - name: Build the Microsoft Store package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: apps/desktop/scripts/bundle-msix.ps1
 
       - name: Prepare the smoke test
         run: |
