@@ -21,7 +21,7 @@ pub(super) struct Part {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct Cell {
+pub(crate) struct Cell {
     pub text: String,
     pub cols: usize,
     pub rows: usize,
@@ -30,7 +30,7 @@ pub(super) struct Cell {
 
 /// A table, and the text that belongs just before it.
 #[derive(Debug, Default)]
-pub(super) struct Grid {
+pub(crate) struct Grid {
     pub before: String,
     pub rows: Vec<Vec<Cell>>,
 }
@@ -117,7 +117,8 @@ fn starts_item(t: &str) -> bool {
     marker > 0 && t[marker..].strip_prefix(['.', ')']).is_some_and(ends)
 }
 
-fn rows_of(boxes: &[Rect]) -> Vec<Vec<usize>> {
+/// Indexes of the boxes on each line of the page, top to bottom, then left to right.
+pub(crate) fn rows_of(boxes: &[Rect]) -> Vec<Vec<usize>> {
     let centre = |i: usize| (boxes[i][1] + boxes[i][3]) / 2.0;
     let h = median(boxes.iter().map(|b| b[3] - b[1]).collect());
     let mut by_centre: Vec<usize> = (0..boxes.len()).collect();
@@ -179,7 +180,7 @@ fn merge_wrapped(rows: Vec<Vec<usize>>, boxes: &[Rect]) -> Vec<Vec<usize>> {
 }
 
 /// A table from cell lines by geometry alone (columns anchored on the fullest rows).
-pub(super) fn grid_by_geometry(boxes: &[Rect], texts: &[&str]) -> Grid {
+pub(crate) fn grid_by_geometry(boxes: &[Rect], texts: &[&str]) -> Grid {
     let rows = rows_of(boxes);
     let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
     let low = boxes.iter().map(|b| b[0]).fold(f32::INFINITY, f32::min);

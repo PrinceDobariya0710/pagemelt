@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use image::RgbImage;
 use oar_ocr::domain::structure::{LayoutElement, LayoutElementType, StructureResult};
-use oar_ocr::oarocr::{OARStructure, OARStructureBuilder};
+use oar_ocr::oarocr::{OARStructure, OARStructureBuilder, TextRegion};
 use oar_ocr::predictors::TextDetectionConfig;
 use oar_ocr::processors::LimitType;
 use pagemelt_core::document::{BBox, Block, BlockKind, Engine};
@@ -13,6 +13,7 @@ use pagemelt_core::engine::{EngineError, OcrEngine, PageImage};
 use pagemelt_core::limits::MAX_TABLE_SPAN;
 
 use crate::escape::{escape_html, escape_markdown, escape_tags};
+use crate::indra::layout::{Grid, grid_by_geometry, rows_of};
 
 const ENGINE_NAME: &str = "PP-OCRv6";
 /// Longest side of the image text detection sees. Unlimited, a scanned page needs
@@ -89,14 +90,12 @@ impl OcrEngine for StructureOcr {
 
 /// Layout elements in the pipeline's reading order, as core blocks.
 fn blocks(result: &StructureResult, width: u32, height: u32) -> Vec<Block> {
-    result
-        .layout_elements
-        .iter()
-        .filter_map(|e| {
-            let kind = label_kind(e)?;
-            let markdown = markdown(result, e, kind)?;
-            let (x0, y0, x1, y1) = e.bbox.aabb();
-            Some(Block {
+    let mut out = Vec::new();
+    for e in &result.layout_elements {
+        let Some(kind) = label_kind(e) else { continue };
+        let (x0, y0, x1, y1) = e.bbox.aabb();
+        let mut push = |kind, markdown| {
+            out.push(Block {
                 kind,
                 bbox: BBox::from_pixels([x0, y0, x1, y1], width, height),
                 markdown,
@@ -105,8 +104,59 @@ fn blocks(result: &StructureResult, width: u32, height: u32) -> Vec<Block> {
                     name: ENGINE_NAME.into(),
                 },
             })
+        };
+        // The layout model calls some tables pictures, and the table model can return
+        // nothing; the lines are read either way, so the text is never lost.
+        let rebuilt = match kind {
+            BlockKind::Table if table_html(result, e).is_none() => lines_as_grid(result, e, false),
+            BlockKind::Figure => lines_as_grid(result, e, true),
+            _ => None,
+        };
+        if let Some(grid) = rebuilt {
+            if !grid.before.trim().is_empty() {
+                push(BlockKind::Paragraph, escape_markdown(grid.before.trim()));
+            }
+            push(BlockKind::Table, grid.html());
+        } else if let Some(markdown) = markdown(result, e, kind) {
+            push(kind, markdown);
+        }
+    }
+    out
+}
+
+/// The table model's HTML for a table element, if it found any text in it.
+fn table_html(result: &StructureResult, e: &LayoutElement) -> Option<String> {
+    let table = result.tables.iter().find(|t| t.bbox.iou(&e.bbox) > 0.5)?;
+    let html = clean_table(table.html_structure.as_deref()?);
+    let mut in_tag = false;
+    let has_text = html.chars().any(|c| {
+        in_tag = c == '<' || (in_tag && c != '>');
+        !in_tag && c != '>' && !c.is_whitespace()
+    });
+    has_text.then_some(html)
+}
+
+/// A table made from the positions of the lines read inside `e`. With `only_aligned`,
+/// `None` unless the lines sit in rows and columns.
+fn lines_as_grid(result: &StructureResult, e: &LayoutElement, only_aligned: bool) -> Option<Grid> {
+    let (boxes, texts): (Vec<[f32; 4]>, Vec<&str>) = regions_in(result, e)
+        .filter_map(|r| {
+            let text = r.text.as_deref().map(str::trim).filter(|t| !t.is_empty())?;
+            let (x0, y0, x1, y1) = r.bounding_box.aabb();
+            Some(([x0, y0, x1, y1], text))
         })
-        .collect()
+        .unzip();
+    if boxes.is_empty() || (only_aligned && !is_aligned(&boxes)) {
+        return None;
+    }
+    Some(grid_by_geometry(&boxes, &texts))
+}
+
+/// At least three rows, and most rows, hold two or more lines side by side.
+fn is_aligned(boxes: &[[f32; 4]]) -> bool {
+    let rows = rows_of(boxes);
+    let shared = rows.iter().filter(|r| r.len() > 1).count();
+    shared >= 3 && shared * 2 > rows.len()
 }
 
 /// Core kind for a layout label; `None` for labels with nothing to show.
@@ -150,14 +200,7 @@ fn markdown(result: &StructureResult, e: &LayoutElement, kind: BlockKind) -> Opt
     let text = e.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
     let text = text.map(escape_markdown);
     match kind {
-        BlockKind::Table => {
-            let html = result
-                .tables
-                .iter()
-                .find(|t| t.bbox.iou(&e.bbox) > 0.5)
-                .and_then(|t| t.html_structure.as_deref())?;
-            Some(clean_table(html))
-        }
+        BlockKind::Table => table_html(result, e),
         BlockKind::Figure => Some("![Figure]()".to_owned()),
         BlockKind::Formula => {
             let latex = result
@@ -275,19 +318,21 @@ fn decode(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// Mean recognition confidence of the OCR lines whose centre lies inside the element.
-fn mean_confidence(result: &StructureResult, e: &LayoutElement) -> Option<f32> {
+/// The OCR lines whose centre lies inside the element.
+fn regions_in<'a>(
+    result: &'a StructureResult,
+    e: &LayoutElement,
+) -> impl Iterator<Item = &'a TextRegion> {
     let (x0, y0, x1, y1) = e.bbox.aabb();
-    let scores: Vec<f32> = result
-        .text_regions
-        .iter()
-        .flatten()
-        .filter(|r| {
-            let c = r.bounding_box.center();
-            c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1
-        })
-        .filter_map(|r| r.confidence)
-        .collect();
+    result.text_regions.iter().flatten().filter(move |r| {
+        let c = r.bounding_box.center();
+        c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1
+    })
+}
+
+/// Mean recognition confidence of the lines inside the element.
+fn mean_confidence(result: &StructureResult, e: &LayoutElement) -> Option<f32> {
+    let scores: Vec<f32> = regions_in(result, e).filter_map(|r| r.confidence).collect();
     (!scores.is_empty()).then(|| scores.iter().sum::<f32>() / scores.len() as f32)
 }
 
@@ -298,6 +343,61 @@ mod tests {
 
     fn el(t: LayoutElementType) -> LayoutElement {
         LayoutElement::new(BoundingBox::from_coords(0.0, 0.0, 10.0, 10.0), t, 0.9)
+    }
+
+    /// A page with one element over the given lines (`x`, `y`, text) and no table structure.
+    fn page_of(t: LayoutElementType, lines: &[(f32, f32, &str)]) -> StructureResult {
+        let mut result = StructureResult::new("page", 0);
+        let area = BoundingBox::from_coords(0.0, 0.0, 200.0, 200.0);
+        result.layout_elements = vec![LayoutElement::new(area, t, 0.9)];
+        result.text_regions = Some(
+            lines
+                .iter()
+                .map(|&(x, y, text)| {
+                    let line = BoundingBox::from_coords(x, y, x + 30.0, y + 10.0);
+                    TextRegion::with_recognition(line, Some(text.into()), Some(0.9))
+                })
+                .collect(),
+        );
+        result
+    }
+
+    const TABLE_LINES: [(f32, f32, &str); 6] = [
+        (10.0, 10.0, "Item"),
+        (100.0, 10.0, "Qty"),
+        (10.0, 40.0, "Room"),
+        (100.0, 40.0, "3"),
+        (10.0, 70.0, "<Meals>"),
+        (100.0, 70.0, "2"),
+    ];
+    const TABLE_HTML: &str = "<table>\n<tr><th>Item</th><th>Qty</th></tr>\n<tr><td>Room</td><td>3</td></tr>\n<tr><td>&lt;Meals&gt;</td><td>2</td></tr>\n</table>";
+
+    #[test]
+    fn a_table_without_structure_is_rebuilt_from_its_lines() {
+        let found = blocks(&page_of(LayoutElementType::Table, &TABLE_LINES), 200, 200);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, BlockKind::Table);
+        assert_eq!(found[0].markdown, TABLE_HTML);
+    }
+
+    #[test]
+    fn a_table_mistaken_for_a_picture_is_still_a_table() {
+        let found = blocks(&page_of(LayoutElementType::Image, &TABLE_LINES), 200, 200);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, BlockKind::Table);
+        assert_eq!(found[0].markdown, TABLE_HTML);
+    }
+
+    #[test]
+    fn a_picture_with_loose_labels_stays_a_picture() {
+        let labels = [
+            (10.0, 10.0, "Fig"),
+            (60.0, 90.0, "axis"),
+            (120.0, 90.0, "x"),
+        ];
+        let found = blocks(&page_of(LayoutElementType::Chart, &labels), 200, 200);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, BlockKind::Figure);
     }
 
     #[test]

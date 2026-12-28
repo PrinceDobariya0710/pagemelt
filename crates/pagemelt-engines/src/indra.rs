@@ -11,7 +11,7 @@
 mod crop;
 mod detect;
 mod img;
-mod layout;
+pub(crate) mod layout;
 mod lines;
 mod lm;
 mod order;
