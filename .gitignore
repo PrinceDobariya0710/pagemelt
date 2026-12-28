@@ -32,3 +32,12 @@ bench/private/
 # Frontend
 node_modules/
 dist/
+
+# Benchmark downloads (fetched by bench/fetch.sh, not committed)
+bench/data/
+
+# Agent worktrees
+.claude/worktrees/
+
+# Model files (scripts/fetch-models.sh)
+/models/

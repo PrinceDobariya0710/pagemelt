@@ -108,8 +108,71 @@ MCP server (`rmcp`, only folders the user allows), watch folder, page references
 
 Decided 27 Dec 2026:
 
-1. **Phase order: strict.** No UI work before exit test 1 passes.
+1. **Phase order:** first decided strict; **changed the same day**: build the app (phases 2–3) now, finish the phase 1 benchmark later. Exit test 1 still runs before any public release.
 2. **Language:** "Auto" uses the text layer or PP-OCRv6 (Latin, Chinese, Japanese). Hindi, Gujarati and other Tesseract languages are picked explicitly and download their pack.
 3. **Fonts:** bundle Geist and Geist Mono (SIL OFL) in the app.
 
 Still open: hours, 5–6 a day or a week (from `PLAN.md`).
+
+## 8. App design for version 0.1 (phases 2–3, built together)
+
+### Data flow
+
+```
+UI (React) ──typed commands──▶ Tauri shell ──▶ pagemelt-core::Library
+                ◀──progress events──              │ bounded queue, one job at a time
+                                                  ▼
+                                   pagemelt-worker (child process, stdin/stdout JSON lines)
+                                     │ limits: memory cap, 120 s per page, killed as a process group
+                                     ▼
+                       pagemelt-core::convert_page(reader, ocr, page)
+                         ├─ text layer good? ─▶ PdfReader::text_blocks   (LiteParse)
+                         └─ else ─▶ PdfReader::render ─▶ OcrEngine::read (oar-ocr structure, Light set)
+                                     ▼
+                              checks::find(page) ─▶ Page { blocks, checks }
+```
+
+### Core types (`pagemelt-core`)
+
+- `DocumentId(u64)`, `PageNumber(NonZeroU32)`, `BlockId { page, index }`.
+- `BBox { x0, y0, x1, y1 }` as fractions of the page (0–1), so the UI scales it to any zoom.
+- `Block { kind: BlockKind, bbox: Option<BBox>, markdown: String, confidence: Option<f32>, engine: Engine }`; `BlockKind` = Heading(level), Paragraph, ListItem, Table, Figure, Caption, Formula, PageHeader, PageFooter.
+- `Check { block: BlockId, reason: CheckReason }`; reasons: LowConfidence, ScannedTable, UnevenTableRows, EmptyLabelColumn. Wording in the UI says "Check this table", never a percentage.
+- `Page { number, width_pt, height_pt, blocks, checks, source: PageSource }`; `PageSource` = TextLayer or Ocr.
+- `Document { id, path, pages }`. User fixes are stored apart: `Fixes = BTreeMap<BlockId, String>`; `to_markdown(&Document, &Fixes)` applies them.
+- `JobState` = Waiting, Converting { done, total }, Check { count }, Ready, Failed { page, reason }. Finished pages are kept on failure.
+
+### Engine traits (two real implementations each: the product adapter and a test fake)
+
+- `PdfReader`: `page_count`, `page_size`, `text_blocks(page) -> TextLayer { blocks, chars }`, `render(page, dpi) -> PageImage { width, height, rgb }`.
+- `OcrEngine`: `name`, `read(&PageImage) -> Vec<Block>`.
+- Router rule: use the text layer when it has at least 20 characters and less than 5% replacement characters; otherwise OCR. Tables from OCR are always flagged ScannedTable.
+
+### Safety limits (section 3 applied)
+
+Max 2,000 pages per document, max 4,000 px on a rendered side, max 1,000 table span, queue length 1,000 documents, worker restarted after 20 documents, per-page timeout 120 s. Each limit is a constant with a test.
+
+### Tauri commands (types generated with `tauri-specta`)
+
+`add_files(paths) -> Vec<DocumentSummary>`, `document(id) -> Document`, `page_image(id, page) -> path to a cached PNG`, `save_fix(id, block, markdown)`, `confirm_check(id, block)`, `export(id, format: Markdown | Json, path)`, `settings()` / `save_settings(s)`. Event: `job-progress { id, state }`, throttled to 10 per second.
+
+### UI (from `docs/UI.md` and `docs/wireframes/Main.dc.html`)
+
+First run drop area → review screen: files column (status word + icon + page strip), original page with block outlines, CodeMirror 6 Markdown with linked highlights, check card, Preview and JSON views, settings panel, status bar. Geist fonts bundled. Keyboard: `O` open, `N` next to check, `Enter` confirm, `Cmd/Ctrl+F` search, `Cmd/Ctrl+E` export.
+
+### Build order
+
+1. Opus: core types and traits (this section, in code), with tests for `to_markdown` and the router.
+2. Parallel Sonnet agents: (a) engines adapters, (b) worker, supervisor and CLI, (c) Tauri shell and React UI against a fake core.
+3. Opus: integration, review for leaks and loops, run on real PDFs; then Wins tests the app.
+
+## 7. Phase 1 findings (27 Dec 2026)
+
+- **Test set:** a 60-PDF subset of [olmOCR-bench](https://huggingface.co/datasets/allenai/olmOCR-bench) (ODC-BY) and [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) (Apache 2.0), pinned to exact revisions in `bench/fetch.sh`. PDFs are downloaded, never committed, because they keep their original sources' terms. Their answer keys replace hand-written expected output.
+- **Scanned tables:** each table PDF is also rendered and lightly damaged (rotation, noise, blur, JPEG), so one answer key tests both the digital and the scanned path.
+- **Published model scores pick the models;** we only test our own pipeline, because the known failure (labels split from numbers) is in table assembly, not in reading text.
+- **LiteParse's table model is OCRia's.** `config.table_model` loads TableNet weights from the OCRia-nano package (restricted licence). Hard rule: never set it in Pagemelt.
+- **Why scanned tables broke:** LiteParse's `OcrEngine` hook returns only text lines, so structure is gone before LiteParse sees it. Decision under test: scanned pages skip LiteParse OCR; LiteParse renders the page, and oar-ocr's structure pipeline (layout, table cells, OCR stitched into cells) builds the tables. Digital pages keep LiteParse's Markdown.
+- **Model sizes:** the accurate table models are large (wired table structure 351 MB, cell detectors 123 MB each, layout 131 MB); the light set is under 50 MB. Phase 1 measures both for quality, memory and installer size.
+- **MDFlux comparison:** MDFlux (v0.3.1, MIT) is a Windows/Linux GUI with no CLI and no macOS build. It is built on MarkItDown and RapidOCR, so the benchmark runs those engines through `uv` as "MDFlux engines (approximation)". A hand check against the real app on Windows is optional.
+- **Build-time downloads:** `ort` (through `oar-ocr`'s `download-binaries`) and probably PDFium fetch native libraries at build time. Acceptable for the benchmark; phase 4 bundles pinned copies.

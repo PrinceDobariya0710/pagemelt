@@ -39,15 +39,15 @@ Tauri’s cost is that each system uses its own webview, so the interface must b
 
 ## OCR engines and licences
 
-Pagemelt offers a choice of light CPU engines: PP-OCRv6 as the default, with Indra Tiny, Indra OCR and OCRia-nano as optional downloads. Indra OCR and OCRia-nano need written permission before a public release, because their licences restrict competing products.
+Pagemelt offers a choice of light CPU engines: PP-OCRv6 as the default, with Indra Tiny, Indra OCR and OCRia-nano as optional downloads. Indra OCR and OCRia-nano have licences that restrict competing products, so each needs written permission. Datalab gave it for Indra on 27 December 2026 (written confirmation held by Wins); OCRia-nano still needs it.
 
 | Engine | Weights licence | Limits | Role in Pagemelt |
 | --- | --- | --- | --- |
 | PDF text layer (PDFium) | None needed | Digital PDFs only | Always tried first |
 | [PP-OCRv6](https://github.com/greatv/oar-ocr), through `oar-ocr` | Apache 2.0 (confirm for each file shipped) | No Indic scripts | **Default**, in the installer |
 | [Tesseract](https://github.com/tesseract-ocr/tessdata) | Apache 2.0 | Slower and weaker on complex pages | Language packs, including Hindi and Gujarati |
-| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | Under 1 MB; printed Latin text only | Optional, can ship now |
-| [Indra OCR 1.2](https://github.com/datalab-to/indra/releases) | Modified OpenRAIL-M | Free under $5M revenue or funding; no competing with Datalab’s API | Optional download, once Datalab agrees |
+| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | About 1 MB; printed Latin text only | Optional download (added) |
+| [Indra OCR 1.2](https://github.com/datalab-to/indra/releases) | Modified OpenRAIL-M | Free for research, personal use and under $5M revenue and funding; no competing with Datalab | Optional download (added, with Datalab’s permission) |
 | [OCRia-nano-1.5](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE) | Modified OpenRAIL-M | Free under $2M; competing services barred at any size | Optional download, once LlamaIndex agrees |
 
 ### Credit and links to the paid services
@@ -61,11 +61,18 @@ The OCRia licence defines a competing service as software that does document par
 
 **Action:** email LlamaIndex and Datalab, describe the app and its links to their paid services, and ask for written permission to offer their models as an optional download. Credit alone does not replace permission. Benchmarking OCRia is allowed under its research terms.
 
+**Indra as built:** the inference code is a Rust port of `indra-ocr` 1.3.1 (Apache 2.0) with math reading left out. No model is in the installer. Settings downloads a pinned Hugging Face revision when the user asks, checks each file's SHA-256, and keeps it in the app data folder:
+
+| Variant | Repository and commit | Download | Weights licence |
+| --- | --- | --- | --- |
+| Indra OCR (v1.2.0) | `datalab-to/indra-ocr` `b49cce01` | 89 MB | Modified AI Pubs OpenRAIL-M: research, personal use and organisations under $5M gross revenue and $5M funding; not for products competing with Datalab; use restrictions, attribution and share-alike apply |
+| Indra Tiny (v1) | `datalab-to/indra-tiny` `2b41efa3` | 1 MB | Apache 2.0 |
+
 LiteParse itself is Apache 2.0. OCRia-nano runs only inside LiteParse, as a build option that is on by default. Keep that option off in public builds until permission arrives.
 
 ### Languages
 
-Pagemelt can aim for every language that has a free model, including Gujarati and Hindi. PP-OCRv6 covers Latin, Chinese and Japanese text; Tesseract packs fill the gaps, and Indra OCR adds a second option if Datalab agrees.
+Pagemelt can aim for every language that has a free model, including Gujarati and Hindi. PP-OCRv6 covers Latin, Chinese and Japanese text; Tesseract packs fill the gaps, and Indra OCR adds a second option.
 
 | Engine | Languages for scans | Hindi | Gujarati |
 | --- | --- | --- | --- |
@@ -240,7 +247,7 @@ Keep one repository, `pagemelt`, private through phases 1–3. Make it public at
 
 - [ ] Scan the full history for secrets with gitleaks
 - [ ] Confirm no private PDFs or client documents are in any commit
-- [ ] OCRia and full Indra OCR are out of the public build, unless written permission has arrived
+- [ ] OCRia is out of the public build unless written permission has arrived; no Indra weights are inside the installer
 - [ ] LICENSE, README, model credits and third-party notices are in place
 - [ ] Read the old Actions logs, which also become public
 - [ ] Change visibility under Settings → General → Danger Zone, then turn on branch rules and secret scanning

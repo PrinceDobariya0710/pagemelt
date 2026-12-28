@@ -9,3 +9,27 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+pagemelt-core = { version = "0.0.0", path = "../pagemelt-core" }
+# Pinned exactly: engine upgrades need before/after benchmarks (CLAUDE.md).
+# default-features = false keeps OCRia-nano (restricted licence) out.
+liteparse-pdfium-sys = "=1.19.0"
+liteparse = { version = "=2.26.0", default-features = false }
+# download-binaries fetches ONNX Runtime at BUILD time; phase 4 bundles a pinned copy.
+oar-ocr = { version = "=0.12.0", default-features = false, features = ["simd", "download-binaries"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+tokio = { version = "1", features = ["rt"] }
+# Indra OCR's models run on the ONNX Runtime oar-ocr already uses.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
+# The Unicode tables and hashes Indra's text rules need; all already in the tree.
+unicode-bidi = "0.3.18"
+unicode-normalization = "0.1.26"
+unicode-properties = "0.1.5"
+unicode-script = "0.5.9"
+crc32fast = "1.5.6"
+flate2 = "1.1.11"
+serde_json = "1.0.157"
+
+[dev-dependencies]
+pretty_assertions = "1.4.1"

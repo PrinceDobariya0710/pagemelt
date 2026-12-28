@@ -2,7 +2,58 @@
 
 Turn PDFs into clean, AI-ready Markdown you can check and trust. A free, offline desktop app for Windows, macOS and Linux. No GPU, Python or Docker needed.
 
-> **Status: early development (phase 1 of 5, proving quality).** There is no download yet. This README describes the goal; sections marked *planned* do not work yet.
+> **Status: first macOS preview (phases 2–3).** The desktop app works on Macs with Apple silicon (M1 or later). Intel Macs, Windows and Linux come later. The quality benchmark (phase 1) still runs before a public release. Sections marked *planned* do not work yet.
+
+## Install on macOS (Apple silicon)
+
+1. Open `Pagemelt_0.0.0_aarch64.dmg` and drag **Pagemelt** to **Applications**.
+2. The preview is not yet signed with an Apple Developer ID, so macOS blocks it on first open. Run once in Terminal:
+   ```sh
+   xattr -cr /Applications/Pagemelt.app
+   ```
+3. Open Pagemelt and drop a PDF.
+
+Requires macOS 13.4 or later on an M1, M2, M3 or M4 Mac. Intel Macs are not supported yet: the ONNX Runtime build Pagemelt uses ships for Apple silicon only.
+
+## What works today
+
+- **Convert:** drag, choose (`O`) or paste (`⌘V`) PDFs. Pages appear as they finish. A bad file cannot crash the app; parsing runs in a separate process.
+- **Review side by side:** the original page, thumbnails and the Markdown. Drag the dividers to resize; hide the page or the Markdown (`⌘⇧1`, `⌘⇧2`).
+- **Places to check:** "Next to check" (`N`) jumps through doubtful text, broken tables and currency signs the PDF lost (such as ₹), with "Fix all" for repeats.
+- **Edit and export:** edit Markdown in place, preview it with tables, copy or export `.md`. Every page is marked `*Page N of T*` … `*End of page N of T*` so AI models know where pages start and end.
+- **Library:** folders (move, copy, rename, delete), multi-select, and a summary with the tokens saved compared with sending the PDF to an AI model.
+- **Engines:** pick an engine in the top bar and use "Convert again" on any document.
+
+
+## Troubleshooting
+
+**macOS says "Pagemelt is damaged" or "cannot be opened".** The preview is not signed with an Apple Developer ID yet. Run `xattr -cr /Applications/Pagemelt.app`, or open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+**macOS says the app is not supported on this Mac.** This preview needs an Apple silicon Mac (M1 or later) with macOS 13.4 or later. Intel Macs are not supported yet.
+
+**"This file could not be converted: worker exited unexpectedly".** The app's worker or models are missing, usually after copying the app while it was still running from the installer. Quit Pagemelt, eject the installer, drag the app to Applications again, and reopen it. If one PDF keeps failing, it may be damaged or password-protected; other files still work.
+
+**Indra download fails or stops.** It needs an internet connection to Hugging Face (89 MB for Indra OCR, 1 MB for Indra Tiny). A proxy or firewall can block it. Try again from Settings; a partial or changed file fails its checksum and is never used.
+
+**Scanned PDFs are slow.** Scanned pages run OCR on the CPU, a few seconds per page. Pages with a good text layer skip OCR. Close other heavy apps for large scans.
+
+**Start over with an empty library.** Quit Pagemelt and delete the library folder. Your PDFs are not touched.
+
+| System | Library folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/dev.pagemelt.app/library` |
+| Windows | `%APPDATA%\dev.pagemelt.app\library` |
+| Linux | `~/.local/share/dev.pagemelt.app/library` |
+
+### Windows and Linux (coming beta)
+
+- **Windows: "Windows protected your PC".** Unsigned builds trigger SmartScreen. Choose **More info → Run anyway**.
+- **Windows: blank window.** Pagemelt needs the Microsoft Edge WebView2 Runtime. It comes with Windows 11, and the installer adds it on Windows 10; otherwise install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Windows: "VCRUNTIME140.dll was not found".** Install the [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+- **Linux: the AppImage does not start.** Ubuntu 22.04 and newer need FUSE 2: `sudo apt install libfuse2` (on 24.04: `libfuse2t64`). Then `chmod +x Pagemelt_*.AppImage`.
+- **Linux: missing `libwebkit2gtk-4.1` or `libgtk-3`.** Install the `.deb` with `sudo apt install ./Pagemelt_*.deb`, which pulls them in, or install `libwebkit2gtk-4.1-0 libgtk-3-0` yourself.
+
+Still stuck? [Open an issue](https://github.com/PrinceDobariya0710/pagemelt/issues) with your system, Pagemelt version and what you saw. Do not attach private PDFs.
 
 ## Why Pagemelt
 
@@ -28,16 +79,39 @@ Digital PDFs are read from their text layer. Scanned pages go through layout det
 | PDF text layer (PDFium, through [LiteParse](https://github.com/run-llama/liteparse)) | Apache 2.0 | Always tried first |
 | [PP-OCRv6](https://github.com/greatv/oar-ocr) on ONNX Runtime | Apache 2.0 | Default OCR, included |
 | [Tesseract](https://github.com/tesseract-ocr/tessdata) language packs | Apache 2.0 | Hindi, Gujarati and more (*planned*) |
-| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | Optional (*planned*) |
+| [Indra Tiny](https://github.com/datalab-to/indra) | Apache 2.0 | Optional download |
+| [Indra OCR](https://github.com/datalab-to/indra) | Modified OpenRAIL-M | Optional download, with Datalab's permission; [licence limits](docs/PLAN.md#ocr-engines-and-licences) apply |
 
-Public builds include only permissively licensed models. Pagemelt is not affiliated with the makers of these engines.
+Public builds include only permissively licensed models; other models are downloaded only when you ask. Pagemelt is not affiliated with the makers of these engines.
 
-## Planned usage
+## Credits, licences and official services
+
+Pagemelt stands on open models and libraries made by others. Each keeps its own licence, and using Pagemelt means accepting those terms too. Full notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the licence files also ship inside the app.
+
+| Component | Maker | Licence | Official site |
+| --- | --- | --- | --- |
+| LiteParse (PDF text layer) | LlamaIndex | Apache 2.0 | [github.com/run-llama/liteparse](https://github.com/run-llama/liteparse) |
+| PDFium | Google and contributors | BSD-3-Clause / Apache 2.0 | [pdfium.googlesource.com](https://pdfium.googlesource.com/pdfium/) |
+| PP-OCRv6, PP-DocLayout, SLANet+ models | PaddlePaddle | Apache 2.0 | [github.com/PaddlePaddle/PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) |
+| oar-ocr (Rust runner for the Paddle models) | greatv | Apache 2.0 | [github.com/greatv/oar-ocr](https://github.com/greatv/oar-ocr) |
+| ONNX Runtime | Microsoft | MIT | [onnxruntime.ai](https://onnxruntime.ai) |
+| Indra Tiny (optional download) | Datalab | Apache 2.0 | [huggingface.co/datalab-to/indra-tiny](https://huggingface.co/datalab-to/indra-tiny) |
+| Indra OCR (optional download) | Datalab | Modified AI Pubs OpenRAIL-M, offered with Datalab's permission | [huggingface.co/datalab-to/indra-ocr](https://huggingface.co/datalab-to/indra-ocr) |
+| Geist fonts | Vercel | SIL Open Font License 1.1 | [vercel.com/font](https://vercel.com/font) |
+
+Indra OCR's licence allows research, personal use and organisations under $5M gross revenue and $5M funding, and bars products that compete with Datalab; use restrictions and attribution apply. Read [its licence](https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE) before you rely on it.
+
+**For heavier use or the best possible Markdown,** use the makers' own hosted services. They run larger models on GPUs and are supported by the teams who built them:
+
+- **Datalab** (makers of Indra, Marker and Surya): [datalab.to](https://www.datalab.to)
+- **LlamaIndex LlamaParse** (makers of LiteParse): [llamaindex.ai/llamaparse](https://www.llamaindex.ai/llamaparse)
+- **PaddleOCR** (makers of the PP-OCR and layout models): [paddleocr.ai](https://www.paddleocr.ai)
+
+Pagemelt is an independent project and is not affiliated with or endorsed by any of these makers.
+
+## Command line
 
 ```sh
-# Desktop app: open Pagemelt and drop a PDF.
-
-# Command line
 pagemelt convert report.pdf -o report.md
 ```
 
@@ -52,7 +126,7 @@ pnpm -C apps/desktop install
 pnpm -C apps/desktop tauri dev   # desktop app
 ```
 
-*The Rust workspace builds today; the crates are empty until phases 1–2. The desktop app arrives in phase 3.*
+To build the macOS app and `.dmg` (Apple silicon): `bash apps/desktop/scripts/bundle-macos.sh`. The output is in `target/release/bundle/dmg/`.
 
 ## Repository layout
 
@@ -73,10 +147,10 @@ docs/                    plan, UI spec, wireframes, build plan
 | 1. Prove quality | Benchmark, table recognition for scans | Scanned tables keep structure on 80% of tests |
 | 2. Core and CLI | Library, worker process, CLI | 500-page PDF under 1.5 GB; bad files cannot crash it |
 | 3. Desktop app | Review screen, editing, export | Five new users convert and fix a file unaided |
-| 4. Public beta | Installers for all three systems | Clean offline install everywhere |
+| 4. Public beta | Signed installers for all three systems, Intel Macs | Clean offline install everywhere |
 | 5. Version 0.2 | MCP server, watch folder, Hindi and Gujarati | Claude Code converts a PDF via MCP |
 
-Details: [docs/PLAN.md](docs/PLAN.md), [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md), [docs/UI.md](docs/UI.md).
+Details: [docs/PLAN.md](docs/PLAN.md), [docs/RELEASE.md](docs/RELEASE.md), [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md), [docs/UI.md](docs/UI.md).
 
 ## Contributing
 

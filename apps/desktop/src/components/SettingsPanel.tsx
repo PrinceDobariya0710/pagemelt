@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import { api, chooseFolder } from "../lib/api";
+import { ENGINES } from "../lib/logic";
+import { IndraModels } from "./IndraModels";
+import type { EngineChoice, LanguageInfo, Settings, Support, Theme } from "../types";
+
+const THEMES: Theme[] = ["System", "Light", "Dark"];
+const LANGUAGE_GROUPS: [Support, string][] = [
+  ["Tested", "Tested"],
+  ["Experimental", "Experimental"],
+  ["NeedsPack", "Needs a language pack (coming soon)"],
+];
+// Maker and licence are shown with every choice (docs/PLAN.md, "Engine picker").
+const LITEPARSE = "LiteParse by LlamaIndex, Apache-2.0";
+const PADDLE = "PP-OCRv6 and PP-StructureV3 by PaddlePaddle, Apache-2.0";
+const ENGINE_NOTES: Record<EngineChoice, string> = {
+  Auto: `Text layer when it is good, OCR otherwise. ${LITEPARSE}; ${PADDLE}.`,
+  TextLayerOnly: `Never runs OCR; pages without readable text are flagged. ${LITEPARSE}.`,
+  OcrEveryPage: `Reads every page from its image. ${PADDLE}.`,
+  Indra: "Text layer when it is good, Indra OCR otherwise. Indra by Datalab. Code: Apache-2.0; model weights: modified OpenRAIL-M.",
+  IndraTiny: "Text layer when it is good, Indra Tiny otherwise; printed Latin script only. By Datalab. Code and weights: Apache-2.0.",
+};
+
+export function SettingsPanel({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const [languages, setLanguages] = useState<LanguageInfo[]>([]);
+  useEffect(() => {
+    void api.languages().then(setLanguages);
+  }, []);
+  const pickFolder = async () => {
+    const folder = await chooseFolder();
+    if (typeof folder === "string") onChange({ ...settings, save_folder: folder });
+  };
+  return (
+    <div className="settings" role="dialog" aria-label="Settings">
+      <strong style={{ fontWeight: 600 }}>Appearance</strong>
+      <div role="group" aria-label="Theme" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 4 }}>
+        {THEMES.map((t) => (
+          <button key={t} type="button" aria-pressed={settings.theme === t} onClick={() => onChange({ ...settings, theme: t })}>{t}</button>
+        ))}
+      </div>
+      <div className="row" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+        <span>Save to</span>
+        <button type="button" className="outline" onClick={pickFolder} title={settings.save_folder} aria-label={`Save to ${settings.save_folder}. Change folder`} style={{ minWidth: 0, maxWidth: 170 }}>
+          <span className="path">{settings.save_folder}</span>
+        </button>
+      </div>
+      <div className="row">
+        <label htmlFor="language">Language</label>
+        <select id="language" value={settings.language} onChange={(e) => onChange({ ...settings, language: e.target.value })}>
+          {LANGUAGE_GROUPS.map(([support, label]) => (
+            <optgroup key={support} label={label}>
+              {languages.filter((l) => l.support === support).map((l) => (
+                <option key={l.name} value={l.name} disabled={support === "NeedsPack"}>{l.name}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+      <details className="advanced">
+        <summary>Advanced</summary>
+        <div className="row">
+          <label htmlFor="engine">Engine</label>
+          <select id="engine" aria-describedby="engine-note" value={settings.engine} onChange={(e) => onChange({ ...settings, engine: ENGINES.find(([v]) => v === e.target.value)?.[0] ?? "Auto" })}>
+            {ENGINES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </div>
+        <p id="engine-note" className="note">{ENGINE_NOTES[settings.engine]}</p>
+        {(settings.engine === "Indra" || settings.engine === "IndraTiny") && <IndraModels key={settings.engine} engine={settings.engine} />}
+        <p className="note">Applies to files you add from now on, and to Convert again.</p>
+      </details>
+    </div>
+  );
+}
