@@ -2,7 +2,7 @@
 
 Turn PDFs into clean, AI-ready Markdown you can check and trust. A free, offline desktop app for Windows, macOS and Linux. No GPU, Python or Docker needed.
 
-> **Status: preview for macOS, Windows and Linux (phases 2–3).** There is no public release yet: the quality benchmark (phase 1) runs first. The Windows and Linux installers are new. They install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
+> **Status: preview for macOS, Windows and Linux (phases 2–3).** There is no public release yet: the quality benchmark (phase 1) runs first. The Windows installer has been tried on Windows 11 PCs. The Linux files install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
 
 ## Install
 
@@ -74,7 +74,7 @@ Still stuck? [Open an issue](https://github.com/PrinceDobariya0710/pagemelt/issu
 
 Most PDF converters give you Markdown and hope it is right. Pagemelt puts the original page beside its Markdown and points you to the parts that may be wrong: a doubtful number, a table whose rows came apart. Click a paragraph or a table cell and its source lights up on the page.
 
-- **Private:** documents never leave your computer. No account, no upload, no tracking.
+- **Private:** documents never leave your computer. No account, no upload, no tracking. See the [privacy policy](docs/PRIVACY.md).
 - **Light:** runs on an ordinary CPU with small open models.
 - **Honest:** says "Check this table" instead of claiming "98% accurate".
 
