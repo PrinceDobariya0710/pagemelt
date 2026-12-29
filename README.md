@@ -114,7 +114,7 @@ Pagemelt stands on open models and libraries made by others. Each keeps its own 
 | Indra OCR (optional download) | Datalab | Modified AI Pubs OpenRAIL-M, offered with Datalab's permission | [huggingface.co/datalab-to/indra-ocr](https://huggingface.co/datalab-to/indra-ocr) |
 | Geist fonts | Vercel | SIL Open Font License 1.1 | [vercel.com/font](https://vercel.com/font) |
 
-Indra OCR's licence allows research, personal use and organisations under $5M gross revenue and $5M funding, and bars products that compete with Datalab; use restrictions and attribution apply. Read [its licence](https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE) before you rely on it.
+Indra OCR is powered by [Datalab](https://www.datalab.to). Its licence allows research, personal use and organisations under $5M gross revenue and $5M funding, and bars products that compete with Datalab. Companies above either limit may use the weights for personal use or research only. The use restrictions in Attachment A of the licence apply to everyone who uses the model; see the [terms of use](TERMS.md). Read [its licence](https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE) before you rely on it.
 
 **For heavier use or the best possible Markdown,** use the makers' own hosted services. They run larger models on GPUs and are supported by the teams who built them:
 

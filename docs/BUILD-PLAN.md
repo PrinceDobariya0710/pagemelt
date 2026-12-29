@@ -102,7 +102,7 @@ MCP server (`rmcp`, only folders the user allows), watch folder, page references
 | End of every phase | Exit test review and merge approval |
 | Phase 3 | Design approval; hands-on test; finding five testers |
 | Windows and Ubuntu | A machine or VM for manual checks, or approval to spend CI minutes (private repo) |
-| Ongoing | Emails to LlamaIndex and Datalab (only you can send them) |
+| Ongoing | Email to LlamaIndex (only you can send it) |
 
 ## 6. Decisions
 

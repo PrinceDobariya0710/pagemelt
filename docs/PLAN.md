@@ -39,7 +39,7 @@ Tauri’s cost is that each system uses its own webview, so the interface must b
 
 ## OCR engines and licences
 
-Pagemelt offers a choice of light CPU engines: PP-OCRv6 as the default, with Indra Tiny, Indra OCR and OCRia-nano as optional downloads. Indra OCR and OCRia-nano have licences that restrict competing products, so each needs written permission. Datalab gave it for Indra on 27 December 2026 (written confirmation held by Wins); OCRia-nano still needs it.
+Pagemelt offers a choice of light CPU engines: PP-OCRv6 as the default, with Indra Tiny, Indra OCR and OCRia-nano as optional downloads. Indra OCR and OCRia-nano have licences that restrict competing products, so each needs written permission. Datalab has given it for Indra ([conditions](#datalabs-permission)); OCRia-nano still needs it.
 
 | Engine | Weights licence | Limits | Role in Pagemelt |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ Pagemelt offers a choice of light CPU engines: PP-OCRv6 as the default, with Ind
 
 The OCRia licence defines a competing service as software that does document parsing, OCR or extraction and competes with LlamaParse. It has no exception for free or open-source apps, and it does not define “competes with”. This is a reading of the text, not legal advice.
 
-**Action:** email LlamaIndex and Datalab, describe the app and its links to their paid services, and ask for written permission to offer their models as an optional download. Credit alone does not replace permission. Benchmarking OCRia is allowed under its research terms.
+**Action:** email LlamaIndex, describe the app and its links to its paid services, and ask for written permission to offer OCRia-nano as an optional download. Credit alone does not replace permission. Benchmarking OCRia is allowed under its research terms.
 
 **Indra as built:** the inference code is a Rust port of `indra-ocr` 1.3.1 (Apache 2.0) with math reading left out. No model is in the installer. Settings downloads a pinned Hugging Face revision when the user asks, checks each file's SHA-256, and keeps it in the app data folder:
 
@@ -67,6 +67,31 @@ The OCRia licence defines a competing service as software that does document par
 | --- | --- | --- | --- |
 | Indra OCR (v1.2.0) | `datalab-to/indra-ocr` `b49cce01` | 89 MB | Modified AI Pubs OpenRAIL-M: research, personal use and organisations under $5M gross revenue and $5M funding; not for products competing with Datalab; use restrictions, attribution and share-alike apply |
 | Indra Tiny (v1) | `datalab-to/indra-tiny` `2b41efa3` | 1 MB | Apache 2.0 |
+
+#### Datalab's permission
+
+Datalab confirmed by email on 29 December 2026 that Pagemelt may offer Indra OCR. Wins holds the email. It covers Pagemelt as described to them, so these must stay true:
+
+- Pagemelt is free and runs on the user's own computer.
+- The weights come from Datalab's Hugging Face page.
+- Pagemelt does not offer OCR to others as an API or hosted service.
+
+What Datalab asked for, and where it is:
+
+| Request | Where |
+| --- | --- |
+| "Powered by Datalab" where Indra OCR is chosen, linking to https://www.datalab.to | Settings, Advanced |
+| Tell users that companies above $5M in revenue or funding are limited to personal use or research | Settings, beside the licence link; `TERMS.md` |
+| Say that Attachment A's use restrictions apply to anyone who uses the model | `TERMS.md`, Settings, third-party notices |
+| Keep the licence in the third-party notices | `THIRD_PARTY_NOTICES.md` |
+| Do not suggest that Datalab endorses Pagemelt | `TERMS.md`, README, third-party notices |
+
+Newer Indra models under the same licence are covered. For a model under a different licence, follow that one.
+
+Ideas from Datalab, not started:
+
+- **Build in Indra Tiny.** Its Apache 2.0 weights are about 1 MB and may be bundled. Benchmark it against PP-OCRv6 before it becomes a default for any page.
+- **Datalab API as an option.** Users bring their own key ([documentation](https://documentation.datalab.to)). Pages would leave the computer, so it needs Wins's decision, must be off by default, must ask before anything is sent, and needs a new privacy policy.
 
 LiteParse itself is Apache 2.0. OCRia-nano runs only inside LiteParse, as a build option that is on by default. Keep that option off in public builds until permission arrives.
 
@@ -228,7 +253,8 @@ Each phase must pass its exit test before the next begins. Durations assume one 
 ### First week
 
 - [ ] Check the name on GitHub, domains and trademark registers
-- [ ] Email LlamaIndex and Datalab about model permission
+- [x] Email Datalab about model permission
+- [ ] Email LlamaIndex about model permission
 - [ ] Collect 50 PDFs that can legally be published: digital, scanned, tables, forms, two-column, Hindi and Gujarati
 - [ ] Run `oar-ocr` layout and table models on the scanned set
 - [ ] Build the same test program on Windows and macOS

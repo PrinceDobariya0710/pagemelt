@@ -28,6 +28,10 @@ The model weights are not bundled. When the user asks, Pagemelt downloads them f
 | [Indra OCR](https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE) | Datalab | Modified AI Pubs OpenRAIL-M; offered with Datalab's permission |
 | [Indra Tiny](https://huggingface.co/datalab-to/indra-tiny/blob/2b41efa372d795ef8e30eb1e44d3e23600dce3bf/LICENSE) | Datalab | Apache 2.0 |
 
+Powered by [Datalab](https://www.datalab.to). This credit does not mean that Datalab endorses Pagemelt.
+
+The use restrictions in Attachment A of the Indra OCR licence apply to anyone who uses the model. Companies above $5M in revenue or in funding may use its weights for personal use or research only. See the [terms of use](https://github.com/PrinceDobariya0710/pagemelt/blob/main/TERMS.md).
+
 The port also uses the `unicode-bidi`, `unicode-normalization`, `unicode-properties`, `unicode-script`, `crc32fast`, `flate2`, `sha2` (MIT or Apache 2.0) and `rustls` (Apache 2.0, ISC or MIT) crates.
 
 ## Fonts
