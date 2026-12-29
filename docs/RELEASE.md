@@ -53,6 +53,15 @@ Pull requests that touch packaging run the same build and keep the installers as
 
 Every action is pinned to a commit SHA.
 
+## Microsoft Store package
+
+`bundle-msix.ps1` packs the Windows build as an `.msix`, using the identity from Partner Center in `src-tauri/msix/AppxManifest.xml`. Each run keeps it as the workflow artifact `microsoft-store-package`. It is not part of the GitHub release, because Windows installs it only after the Store has signed it.
+
+- **Version:** Store versions cannot start with 0 and must end in 0, so `0.1.0-beta.1` is `1.1.1.0` there and `0.1.0` is `1.1.999.0`.
+- **Smoke test:** the workflow signs a copy with a throwaway certificate, installs it, checks that the app stays open, and converts the smoke PDF from an unpacked copy.
+- **WebView2:** unlike the `-setup.exe`, an `.msix` cannot install it. Windows 11 includes it.
+- **Submission:** Wins uploads the file in Partner Center by hand.
+
 ## Updates
 
 Network use is opt-in, so the app never checks for updates by itself.
