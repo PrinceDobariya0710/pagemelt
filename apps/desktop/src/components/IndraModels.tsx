@@ -4,11 +4,13 @@ import { api, errorMessage } from "../lib/api";
 import { unlistenAll } from "../lib/tauri";
 import type { EngineChoice } from "../types";
 
+// With "www": there are several companies called Datalab.
+const DATALAB = "https://www.datalab.to";
 // The licence files of the pinned revisions that are downloaded.
 const LICENSES = {
   Indra: {
     url: "https://huggingface.co/datalab-to/indra-ocr/blob/b49cce01a91d933d64b99554725185ae77b0a3ed/LICENSE",
-    terms: "Weights are free for research, personal use and organisations under $5M in revenue and funding, and not for products competing with Datalab.",
+    terms: "Weights are free for research, personal use and organisations under $5M in revenue and funding, and not for products competing with Datalab. Companies above either limit may use them for personal use or research only. The use restrictions in Attachment A of the licence apply to you.",
   },
   IndraTiny: {
     url: "https://huggingface.co/datalab-to/indra-tiny/blob/2b41efa372d795ef8e30eb1e44d3e23600dce3bf/LICENSE",
@@ -50,6 +52,9 @@ export function IndraModels({ engine }: { engine: Extract<EngineChoice, "Indra" 
   const { url, terms } = LICENSES[engine];
   return (
     <>
+      <p className="note">
+        <button type="button" className="link" title={DATALAB} onClick={() => void api.openLink(DATALAB)}>Powered by Datalab</button>
+      </p>
       <p className="note">
         {terms}{" "}
         <button type="button" className="link" title={url} onClick={() => void api.openLink(url)}>Read the licence</button>

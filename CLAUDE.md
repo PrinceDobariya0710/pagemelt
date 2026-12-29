@@ -9,7 +9,7 @@ Free, offline desktop app (Windows, macOS, Ubuntu) that turns PDFs into Markdown
 ## Hard rules
 
 - Documents stay on the user's machine. Network use is limited to downloads and links the user approves; no telemetry by default.
-- Public builds ship only permissively licensed models. Build `liteparse` with `default-features = false` (its default includes OCRia-nano). OCRia and full Indra OCR need written permission first.
+- Public builds ship only permissively licensed models. Build `liteparse` with `default-features = false` (its default includes OCRia-nano). OCRia needs written permission first. Indra OCR has it, on the conditions in `docs/PLAN.md` ("Datalab's permission"): check them before changing how Indra is offered.
 - Commit only publishable test files. Private PDFs live in `bench/private/`. No secrets in git.
 - Pin engine, model and `ort` versions exactly. Upgrade them in a separate change with benchmark results before and after.
 - Wins reviews every merge and every phase exit test.
