@@ -4,11 +4,13 @@ How Pagemelt reaches people as an open-source download. Going public and code si
 
 ## Goal
 
-Anyone can download Pagemelt from one page, install it in one step, and convert a PDF without a terminal, an account or a network connection.
+Anyone can download Pagemelt from one page, install it in one step, and convert a PDF without an account or a network connection. No terminal either, except on a Mac until the app is notarised.
 
-## Gates before the first public release
+## Gates before 0.1.0
 
-1. Exit test 1 (quality benchmark) passes. `CLAUDE.md` requires it before any public release.
+Wins decided on 31 Dec 2026 to publish the `0.1.0-beta.N` versions as pre-releases before exit test 1 passes, with the table results stated in the README and the release notes. `0.1.0` still needs all three:
+
+1. Exit test 1 (quality benchmark) passes.
 2. The go-public checklist in PLAN.md is done: secret scan, no private PDFs, OCRia out, notices in place.
 3. Installers for each system have been installed and used on a clean machine by someone other than the developer.
 
@@ -17,7 +19,8 @@ Anyone can download Pagemelt from one page, install it in one step, and convert 
 | Channel | System | Install command or step | When |
 | --- | --- | --- | --- |
 | **GitHub Releases** (main channel) | All | Download the file for your system | First release |
-| Homebrew cask (own tap first) | macOS | `brew install --cask pagemelt/tap/pagemelt` | First release |
+| `install.sh` | macOS | `curl -fsSL https://raw.githubusercontent.com/PrinceDobariya0710/pagemelt/main/install.sh \| sh` | First release |
+| Homebrew cask in our own tap | macOS | `brew install --cask PrinceDobariya0710/tap/pagemelt` | After the first beta |
 | winget | Windows | `winget install Pagemelt.Pagemelt` | After the first signed Windows build |
 | AppImage, `.deb` | Linux | Download and run, or `sudo apt install ./pagemelt.deb` | First release |
 | Flathub | Linux | `flatpak install flathub dev.pagemelt.app` | After the beta |
@@ -47,7 +50,7 @@ All building happens in GitHub Actions, not on a laptop.
 2. A matrix job runs on `macos-15` (arm64; GitHub has retired `macos-14`), `windows-latest` and `ubuntu-22.04`. Each job runs `apps/desktop/scripts/bundle-<system>`: `prepare-bundle.sh` fetches the models (SHA-256 checked), builds the worker and copies PDFium, then `pnpm tauri build` makes the installers. The version comes from the tag.
 3. Ubuntu 22.04 is the oldest supported base, so the `.deb` and AppImage run on 22.04 and newer. The ONNX Runtime that `ort` downloads needs a newer glibc, so the Linux bundle carries Microsoft's build of the same version; change both together.
 4. Each job smoke-tests its installers: install them, convert `apps/desktop/scripts/smoke/smoke.pdf` with the installed worker, models and PDFium, and compare the Markdown. It does not open the app's window.
-5. The workflow creates a **draft** release with all files and `SHA256SUMS.txt`. Wins reviews it and publishes it.
+5. The workflow creates a **draft** release with all files and `SHA256SUMS.txt`. Wins reviews it and publishes it: a beta as a **pre-release**, with its notes from `docs/releases/`.
 
 Pull requests that touch packaging run the same build and keep the installers as workflow artifacts for five days, without a release.
 
@@ -61,6 +64,12 @@ Every action is pinned to a commit SHA.
 - **Smoke test:** the workflow signs a copy with a throwaway certificate, installs it, checks that the app stays open, and converts the smoke PDF from an unpacked copy.
 - **WebView2:** unlike the `-setup.exe`, an `.msix` cannot install it. Windows 11 includes it.
 - **Submission:** Wins uploads the file in Partner Center by hand.
+
+## The Mac install script
+
+[`install.sh`](../install.sh) installs the newest published release, previews included, so publishing a release is enough to update it. It exists because the app is not notarised: macOS blocks an un-notarised app that a browser downloaded, but `curl` does not mark its files as quarantined. `scripts/test-install.sh` tests it without a network, also in CI.
+
+Homebrew does mark what it downloads, and its official cask list refuses apps that fail Apple's check. A cask in our own tap would have to remove the mark after installing.
 
 ## Updates
 
@@ -79,9 +88,9 @@ Network use is opt-in, so the app never checks for updates by itself.
 ## Order of work
 
 1. Done: `bundle-windows.ps1` and `bundle-linux.sh`, matching `bundle-macos.sh`.
-2. `release.yml` producing draft releases with checksums. The builds pass; the draft step still needs its first try, on a `v0.1.0-beta.1` tag in the private repo.
-3. Friends test the Windows and Linux files; fix what breaks.
-4. Run exit test 1. Go public with the PLAN.md checklist.
-5. Publish `v0.1.0-beta.1`; add the Homebrew tap.
-6. Signing: Apple Developer ID and notarisation; SignPath or the Microsoft Store for Windows.
+2. Done: `release.yml` producing draft releases with checksums, and the public repository.
+3. Publish `v0.1.0-beta.2` as a pre-release, with the notes in `docs/releases/`; submit the Microsoft Store package to a private audience.
+4. Improve scanned tables until exit test 1 passes; publish more betas on the way.
+5. Add the Homebrew tap. Find someone to test on Linux.
+6. Signing: SignPath or the Microsoft Store for Windows. Apple notarisation costs money, so it is not planned.
 7. winget, then Flathub, once signed builds exist.

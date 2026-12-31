@@ -2,32 +2,38 @@
 
 Turn PDFs into clean, AI-ready Markdown you can check and trust. A free, offline desktop app for Windows, macOS and Linux. No GPU, Python or Docker needed.
 
-> **Status: preview for macOS, Windows and Linux (phases 2–3).** There is no public release yet: the quality benchmark (phase 1) runs first. The Windows installer has been tried on Windows 11 PCs. The Linux files install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
+> **Status: public beta.** Always check tables, in digital and scanned PDFs: in our tests, about a third to a half of the table checks passed ([results](bench/RESULTS.md)). Pagemelt has been used on Macs and Windows 11 PCs. The Linux files install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
 
 ## Install
 
-Pick the file for your system. The preview files are not signed yet, so macOS and Windows show a warning the first time.
+### macOS
 
-| System | File | Needs |
-| --- | --- | --- |
-| macOS | `Pagemelt_<version>_aarch64.dmg` | Apple silicon (M1 or later), macOS 13.4 or later |
-| Windows | `Pagemelt_<version>_x64-setup.exe` (or `_x64_en-US.msi` for managed installs) | 64-bit Intel or AMD PC, Windows 10 (version 2004 or later) or 11 |
-| Ubuntu, Debian | `Pagemelt_<version>_amd64.deb` | 64-bit Intel or AMD PC, Ubuntu 22.04 or later |
-| Other Linux | `Pagemelt_<version>_amd64.AppImage` | 64-bit Intel or AMD PC, glibc 2.35 or later |
-
-**macOS:** open the `.dmg` and drag **Pagemelt** to **Applications**. macOS blocks the first start, so run this once in Terminal:
+Needs Apple silicon (M1 or later) and macOS 13.4 or later. Open **Terminal**, paste this line and press Return:
 
 ```sh
-xattr -cr /Applications/Pagemelt.app
+curl -fsSL https://raw.githubusercontent.com/PrinceDobariya0710/pagemelt/main/install.sh | sh
 ```
 
-**Windows:** run the `-setup.exe`. If SmartScreen says "Windows protected your PC", choose **More info → Run anyway**.
+It downloads the newest version from [GitHub Releases](https://github.com/PrinceDobariya0710/pagemelt/releases), checks that the file arrived undamaged and puts Pagemelt in Applications. Run it again to update. You can [read the script](install.sh) first.
 
-**Ubuntu and Debian:** in the download folder, run `sudo apt install ./Pagemelt_*.deb`.
+Pagemelt is not checked ("notarised") by Apple, because that needs a paid developer account. Files downloaded this way skip Apple's check, so install it only if you trust this project. Newer macOS versions may warn you about pasting commands; that is a good habit to keep for any command you did not look up yourself.
 
-**Other Linux:** run `chmod +x Pagemelt_*.AppImage`, then open the file.
+**Without Terminal:** download the `.dmg` from [Releases](https://github.com/PrinceDobariya0710/pagemelt/releases), drag **Pagemelt** to **Applications** and open it. macOS blocks it the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
-Then open Pagemelt and drop a PDF. The app works offline from the first start; on Windows 10, the installer may download Microsoft's WebView2 first.
+### Windows
+
+Needs a 64-bit Intel or AMD PC with Windows 10 (version 2004 or later) or 11. Download `Pagemelt_<version>_x64-setup.exe` from [Releases](https://github.com/PrinceDobariya0710/pagemelt/releases) and run it. If SmartScreen says "Windows protected your PC", choose **More info → Run anyway**: the file is not signed yet. For managed installs, use the `.msi`.
+
+### Linux
+
+Needs a 64-bit Intel or AMD PC. Download the file from [Releases](https://github.com/PrinceDobariya0710/pagemelt/releases):
+
+- **Ubuntu 22.04 or later, Debian:** `Pagemelt_<version>_amd64.deb`. In the download folder, run `sudo apt install ./Pagemelt_*.deb`.
+- **Other Linux (glibc 2.35 or later):** `Pagemelt_<version>_amd64.AppImage`. Run `chmod +x Pagemelt_*.AppImage`, then open the file.
+
+### First start
+
+Open Pagemelt and drop a PDF. The app works offline from the first start; on Windows 10, the installer may download Microsoft's WebView2 first.
 
 Intel Macs are not supported yet: the ONNX Runtime build Pagemelt uses ships for Apple silicon only.
 
@@ -43,7 +49,7 @@ Intel Macs are not supported yet: the ONNX Runtime build Pagemelt uses ships for
 
 ## Troubleshooting
 
-**macOS says "Pagemelt is damaged" or "cannot be opened".** The preview is not signed with an Apple Developer ID yet. Run `xattr -cr /Applications/Pagemelt.app`, or open **System Settings → Privacy & Security** and choose **Open Anyway**.
+**macOS says "Pagemelt is damaged" or "cannot be opened".** This happens with the `.dmg` from a browser, because the app is not notarised by Apple. Install it with the [Terminal line](#macos) instead, or open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 **macOS says the app is not supported on this Mac.** This preview needs an Apple silicon Mac (M1 or later) with macOS 13.4 or later. Intel Macs are not supported yet.
 
