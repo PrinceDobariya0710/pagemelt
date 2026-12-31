@@ -2,7 +2,7 @@
 
 Free, offline desktop app (Windows, macOS, Ubuntu) that turns PDFs into Markdown a person can check. Rust core, Tauri 2, React and TypeScript. Full plan: `docs/PLAN.md`; read it before changing scope, engines, UI or architecture. UI: `docs/UI.md`, with reference markup in `docs/wireframes/`. Where the plan and the UI spec disagree, ask Wins. Claude Code handoff: https://claude.ai/artifact/DFaRqDCrKwT9Q3j7qdC9Gm
 
-**Current phase: 2–3 (core, CLI and desktop app).** Wins chose on 27 Dec 2026 to build the app before finishing the phase 1 benchmark; the bench tools in `bench/` stay, and exit test 1 runs before any public release. Update this line when an exit test passes.
+**Current phase: 2–3 (core, CLI and desktop app).** Wins chose on 27 Dec 2026 to build the app before finishing the phase 1 benchmark; the bench tools in `bench/` stay, and exit test 1 must pass before `0.1.0`. On 31 Dec 2026 Wins allowed public `0.1.0-beta.N` pre-releases before that, with the table results stated openly. Update this line when an exit test passes.
 
 **Go-public reminder:** when the phase 3 exit test passes, tell Wins it is time to make the repository public, then walk through "When the repository goes public" in `docs/PLAN.md`. Wins changes the visibility himself.
 

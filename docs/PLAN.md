@@ -259,6 +259,8 @@ Each phase must pass its exit test before the next begins. Durations assume one 
 - [ ] Run `oar-ocr` layout and table models on the scanned set
 - [ ] Build the same test program on Windows and macOS
 
+**Exception, 31 Dec 2026:** Wins allowed public `0.1.0-beta.N` pre-releases before exit test 1 passes, with the table results stated in the README and release notes. `0.1.0` still needs the test to pass.
+
 Stop or rethink if phase 1 fails. A better interface cannot rescue wrong tables.
 
 ## Open-source setup and launch
