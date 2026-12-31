@@ -2,7 +2,7 @@
 
 Turn PDFs into clean, AI-ready Markdown you can check and trust. A free, offline desktop app for Windows, macOS and Linux. No GPU, Python or Docker needed.
 
-> **Status: public beta.** Always check tables, above all in scanned PDFs: in our tests, about a third to a half of the checks on scanned tables passed ([results](bench/RESULTS.md)). Pagemelt has been used on Macs and Windows 11 PCs. The Linux files install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
+> **Status: public beta.** Always check tables, in digital and scanned PDFs: in our tests, about a third to a half of the table checks passed ([results](bench/RESULTS.md)). Pagemelt has been used on Macs and Windows 11 PCs. The Linux files install and convert a test PDF on GitHub's build machines, but have not been tried on everyday computers yet. Sections marked *planned* do not work yet.
 
 ## Install
 
