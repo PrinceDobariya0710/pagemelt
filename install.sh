@@ -60,8 +60,9 @@ main() {
     fail "the download failed. Check your connection and try again."
   curl -fsSL -o "$tmp/SHA256SUMS.txt" "$releases/download/v$version/SHA256SUMS.txt" ||
     fail "the checksum file could not be downloaded."
+  # Catches a damaged download only: whoever can change the release can change this list too.
   (cd "$tmp" && grep -F "  $file" SHA256SUMS.txt | shasum -a 256 -c - >/dev/null 2>&1) ||
-    fail "the download is damaged or was changed. Try again."
+    fail "the download is damaged. Try again."
 
   mkdir "$tmp/dmg"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$tmp/dmg" "$tmp/$file" ||

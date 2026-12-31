@@ -43,8 +43,8 @@ expect "replaces an older version" "$(installed)" 1.0.0-beta.2
 release 1.0.0-beta.3
 echo changed >> "$SERVED/Pagemelt_1.0.0-beta.3_aarch64.dmg"
 if message="$(sh "$root/install.sh" 2>&1)"; then message="no error"; fi
-case $message in *"damaged or was changed"*) message=refused ;; esac
-expect "refuses a changed download" "$message" refused
+case $message in *"the download is damaged"*) message=refused ;; esac
+expect "refuses a damaged download" "$message" refused
 expect "keeps the installed version after a failure" "$(installed)" 1.0.0-beta.2
 
 sed '$d' "$root/install.sh" | PAGEMELT_VERSION=none sh

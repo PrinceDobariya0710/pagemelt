@@ -14,7 +14,7 @@ Needs Apple silicon (M1 or later) and macOS 13.4 or later. Open **Terminal**, pa
 curl -fsSL https://raw.githubusercontent.com/PrinceDobariya0710/pagemelt/main/install.sh | sh
 ```
 
-It downloads the newest version from [GitHub Releases](https://github.com/PrinceDobariya0710/pagemelt/releases), checks the file and puts Pagemelt in Applications. Run it again to update. You can [read the script](install.sh) first.
+It downloads the newest version from [GitHub Releases](https://github.com/PrinceDobariya0710/pagemelt/releases), checks that the file arrived undamaged and puts Pagemelt in Applications. Run it again to update. You can [read the script](install.sh) first.
 
 Pagemelt is not checked ("notarised") by Apple, because that needs a paid developer account. Files downloaded this way skip Apple's check, so install it only if you trust this project. Newer macOS versions may warn you about pasting commands; that is a good habit to keep for any command you did not look up yourself.
 
